@@ -146,6 +146,13 @@ await step('an iPhone in Safari and a page inside Zalo get told first', async ()
   let q = await open({ userAgent: ios }); assert.match(await q.locator('.notice').textContent(), /Cài app trước khi ghi/); await shot(q, '13-iphone'); await q.context().close();
   q = await open({ userAgent: ios + ' Zalo iOS/500' }); assert.match(await q.locator('.notice').textContent(), /Mở bằng Safari/); await q.context().close();
 });
+await step('the guide opens from Settings, fits a small phone, and leads back', async () => {
+  const g = await open({ viewport: { width: 320, height: 568 } });
+  await tab(g, 'Cài đặt'); await g.locator('.title a').tap(); await g.locator('.guide h1').waitFor();
+  assert.ok(await g.evaluate(() => { const m = document.querySelector('main'); return m.scrollWidth <= m.clientWidth && document.documentElement.scrollWidth <= innerWidth && m.scrollHeight > m.clientHeight; }), 'the guide does not fit or does not scroll');
+  await g.locator('.guide > a').tap(); await g.locator('h1', { hasText: 'Cài đặt' }).waitFor(); await g.context().close();
+  for (const colorScheme of ['light', 'dark']) { const w = await open({ viewport: { width: 390, height: 3700 }, colorScheme }); await w.goto(url + 'huong-dan.html'); await w.evaluate(() => document.fonts.ready); await shot(w, '40-guide-' + colorScheme); await w.context().close(); }
+});
 await browser.close(); server.close(); server.closeAllConnections();
 assert.deepEqual(errors, [], 'no errors in the console');
 console.log('all done');

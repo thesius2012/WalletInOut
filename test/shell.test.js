@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { refusal } from '../inbox/src/receipt.js';
 import { build } from '../tools/build.mjs';
 
 const app = path.join(import.meta.dirname, '..', 'app');
@@ -25,4 +26,9 @@ test('a build stamps a version that changes only with the content', () => {
 test('nothing points to another site, except the bank app link and the inbox', () => {
   for (const f of list(app).filter(f => f !== 'jsqr.js' && /\.(html|css|js|webmanifest)$/.test(f)))
     assert.doesNotMatch(fs.readFileSync(path.join(app, f), 'utf8').replaceAll('http://www.w3.org/2000/svg', '').replace('https://dl.vietqr.io/pay?', '').replace("INBOX = 'https://chi-tieu-hop-thu.chi-tieu-hop-thu.workers.dev'", ''), /https?:\/\//, f);
+});
+test('the guide explains every message the phone can show', () => {
+  const guide = fs.readFileSync(path.join(app, 'huong-dan.html'), 'utf8'), worker = fs.readFileSync(path.join(app, '..', 'inbox', 'src', 'worker.js'), 'utf8');
+  for (const text of ['', 'x', 'thành công']) assert.ok(guide.includes(refusal(text).split(/\.| trên màn hình/)[0]), refusal(text));
+  assert.ok(worker.includes('Hộp thư này không còn') && guide.includes('Hộp thư này không còn'));
 });

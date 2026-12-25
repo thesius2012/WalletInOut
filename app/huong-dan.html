@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Hướng dẫn dùng app Chi tiêu</title>
+<meta name="description" content="Cài app lên iPhone, ghi một khoản chi, và để MoMo tự ghi vào sổ.">
+<meta name="theme-color" content="#f5f4f9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#15131d" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-title" content="Chi tiêu">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="guide">
+  <a class="btn link" href="./#caidat">‹ Về app</a>
+  <header><h1>Hướng dẫn dùng app Chi&nbsp;tiêu</h1>
+    <p>Cho iPhone. Làm xong phần 1 và 2 là dùng được. Phần 3 dành cho ai hay trả bằng MoMo.</p></header>
+
+  <section><h2>1. Cài app</h2>
+    <ol>
+      <li>Mở trang này bằng <b>Safari</b>. Nếu đang xem trong Zalo hay Messenger, chép link rồi dán vào Safari.</li>
+      <li>Bấm <a href="./">Mở app Chi tiêu</a> và đợi app hiện ra.</li>
+      <li>Bấm nút <b>Chia sẻ</b> (ô vuông có mũi tên lên), chọn <b>Thêm vào MH chính</b>, bấm <b>Thêm</b>. Không thấy nút Chia sẻ thì bấm dấu <b>•••</b> của Safari trước.</li>
+      <li>Thoát Safari. Từ giờ luôn mở app bằng biểu tượng <b>Chi tiêu</b> ngoài màn hình chính.</li>
+    </ol>
+    <p class="notice">Đừng ghi khi còn ở trong Safari. Những gì ghi ở đó không có trong app đã cài.</p></section>
+
+  <section><h2>2. Ghi một khoản chi</h2>
+    <ol>
+      <li>Gõ số tiền theo nghìn: <b>45</b> là 45.000đ, <b>12,5</b> là 12.500đ.</li>
+      <li>Chọn danh mục, ví dụ Ăn uống.</li>
+      <li>Bấm <b>Lưu</b>.</li>
+    </ol>
+    <ul>
+      <li><b>Ghi sai:</b> vào <b>Lịch sử</b>, chạm khoản đó để sửa hoặc xóa.</li>
+      <li><b>Ghi bù hôm trước:</b> chạm chữ <b>Hôm nay</b> ở góc trên để đổi ngày.</li>
+      <li><b>Xem tiêu bao nhiêu:</b> vào <b>Tháng</b>.</li>
+    </ul></section>
+
+  <section id="momo"><h2>3. Để MoMo tự ghi vào sổ</h2>
+    <p>Trả bằng MoMo xong, gõ 2 lần vào lưng máy là khoản chi tự vào app. Chỉ cần cài một lần.</p>
+
+    <h3>Lấy link của bạn</h3>
+    <ol>
+      <li>Mở app <b>Chi tiêu</b>, vào <b>Cài đặt</b>, tìm mục <b>Tự ghi từ MoMo</b>.</li>
+      <li>Bấm <b>Bật tự ghi</b>, rồi bấm <b>Chép link</b>.</li>
+    </ol>
+    <p class="notice">Mỗi người có một link riêng. Dùng link của người khác thì khoản chi sẽ chạy vào sổ của họ.</p>
+
+    <h3>Tạo phím tắt</h3>
+    <p>Mở app <b>Phím tắt</b> có sẵn trên iPhone, bấm <b>+</b>, đặt tên là <b>Ghi MoMo</b>. Tìm và thêm 4 khối này, đúng thứ tự từ trên xuống:</p>
+    <ol class="blocks">
+      <li><b>Chụp ảnh màn hình</b></li>
+      <li><b>Trích xuất văn bản từ hình ảnh</b></li>
+      <li><b>Lấy nội dung của URL</b>
+        <dl><dt>Ô trên cùng</dt><dd>Link vừa chép</dd><dt>Phương thức</dt><dd>POST</dd><dt>Nội dung yêu cầu</dt><dd>JSON</dd><dt>text</dt><dd><span class="var">Văn bản từ hình ảnh</span></dd></dl></li>
+      <li><b>Hiển thị thông báo</b>
+        <dl><dt>Nội dung</dt><dd><span class="var">Nội dung của URL</span></dd></dl></li>
+    </ol>
+    <p>Khối 3 là khối duy nhất phải điền nhiều:</p>
+    <ol>
+      <li>Nếu ô trên cùng tự hiện chữ màu <span class="var">Văn bản từ hình ảnh</span> thì xóa chữ đó đi. Nhấn giữ vào ô, chọn <b>Dán</b> để dán link.</li>
+      <li>Bấm mũi tên cạnh link để mở thêm. Đổi <b>GET</b> thành <b>POST</b>. Ở Nội dung yêu cầu chọn <b>JSON</b>.</li>
+      <li>Bấm <b>Thêm trường mới</b>, chọn <b>Văn bản</b>. Ô bên trái gõ <b>text</b>.</li>
+      <li>Chạm ô bên phải, rồi bấm <span class="var">Văn bản từ hình ảnh</span> ở hàng nút ngay trên bàn phím.</li>
+    </ol>
+
+    <h3>Gắn vào lưng máy</h3>
+    <p>Mở <b>Cài đặt</b> của iPhone, vào <b>Trợ năng</b>, <b>Cảm ứng</b>, <b>Chạm vào mặt sau</b>, <b>Chạm hai lần</b>, rồi chọn <b>Ghi MoMo</b>.</p>
+
+    <h3>Dùng hằng ngày</h3>
+    <ol>
+      <li>Trả bằng MoMo, đợi hiện <b>Giao dịch thành công</b>.</li>
+      <li>Gõ 2 lần vào lưng máy. Lần đầu iPhone hỏi quyền thì chọn <b>Cho phép</b>.</li>
+      <li>Thấy thông báo <b>Đã ghi</b> kèm số tiền là xong.</li>
+      <li>Khi rảnh, mở app Chi tiêu và chọn khoản đó thuộc danh mục nào. Nếu chỉ là chuyển tiền cho chính mình, bấm <b>Không phải khoản chi, bỏ</b>.</li>
+    </ol></section>
+
+  <section><h2>4. Sao lưu</h2>
+    <p>Sổ chỉ nằm trên máy bạn. Mất máy hoặc xóa app là mất hết. Mỗi tháng vào <b>Cài đặt</b>, bấm <b>Sao lưu</b>, rồi gửi file đó vào Zalo của mình. Đổi máy thì bấm <b>Khôi phục từ file</b>.</p></section>
+
+  <section><h2>Khi không chạy</h2>
+    <dl class="help">
+      <dt>URL không được hỗ trợ</dt><dd>Ô trên cùng của khối 3 không phải là link. Xóa sạch ô đó, dán lại link.</dd>
+      <dt>Phím tắt không gửi chữ nào</dt><dd>Ở khối 3, dòng text chưa chọn Văn bản từ hình ảnh.</dd>
+      <dt>Không thấy chữ “thành công”</dt><dd>Gõ hơi sớm. Đợi MoMo báo xong rồi gõ lại.</dd>
+      <dt>Không đọc được số tiền</dt><dd>Lần này tự ghi khoản đó trong app.</dd>
+      <dt>Hộp thư này không còn</dt><dd>Link đã cũ. Vào Cài đặt của app, chép link mới rồi dán lại vào khối 3.</dd>
+      <dt>Gõ lưng máy mà không có gì</dt><dd>Gõ dứt khoát hơn, gần giữa lưng máy. Ốp dày có thể làm máy khó nhận.</dd>
+      <dt>Báo đã ghi mà app chưa có</dt><dd>Mở app khi có mạng, đợi vài giây.</dd>
+    </dl></section>
+
+  <section><h2>Ai xem được sổ của bạn?</h2>
+    <p>Sổ nằm trên máy bạn, chỉ người cầm máy mới xem được.</p>
+    <p>Riêng phần MoMo: chữ trên màn hình được gửi tới hộp thư của app. Hộp thư chỉ giữ số tiền, nơi nhận và giờ, rồi xóa khi app đã lấy về. Trong lúc chờ, người quản lý hộp thư có thể thấy ba thứ đó.</p>
+    <p>Chỉ gõ lưng máy khi đang ở màn hình MoMo, vì đang mở màn hình nào thì chữ trên màn hình đó được gửi đi.</p></section>
+</main>
+</body>
+</html>

@@ -228,7 +228,7 @@ function historyScreen() {
 /* ---- Cài đặt ---- */
 function settingsScreen() {
   const s = store.get(), last = s.backupAt ? c.dayLabel(c.dayKey(new Date(s.backupAt)), today()).toLowerCase() : '';
-  view.innerHTML = `<div class="stack"><h1>Cài đặt</h1>
+  view.innerHTML = `<div class="stack"><div class="title"><h1>Cài đặt</h1><a class="btn link" href="huong-dan.html">Hướng dẫn</a></div>
     <section class="block"><h2>Ngân sách mỗi tháng</h2><p class="muted">${s.budget ? `Đang đặt ${c.formatVnd(s.budget)}.` : 'Chưa đặt. Có ngân sách thì app cho biết còn tiêu được bao nhiêu mỗi ngày.'}</p>
       <div><button class="btn" data-do="budget">${s.budget ? 'Đổi ngân sách' : 'Đặt ngân sách'}</button></div></section>
     <section class="block"><h2>Quét QR</h2><p class="muted">Quét mã có sẵn số tiền thì app mở thẳng màn hình chuyển khoản. Chỉ các app trong nhóm "Tự điền sẵn" làm được như vậy.</p>
@@ -279,17 +279,13 @@ function categorySheet(id) {
 function inboxSection(s) {
   if (!INBOX) return '';
   if (!s.inboxKey) return `<section class="block"><h2>Tự ghi từ MoMo</h2><p class="muted">Trả bằng MoMo xong, gõ 2 lần vào lưng iPhone là khoản chi tự vào sổ. Số tiền và nơi nhận đi qua một hộp thư trên mạng, app lấy về thì hộp thư xóa.</p><div><button class="btn" data-do="inbox-on">Bật tự ghi</button></div></section>`;
-  return `<section class="block"><h2>Tự ghi từ MoMo</h2><p class="muted">Đang bật. Cài một lần trên iPhone:</p>
-    <ol class="steps"><li>Mở app Phím tắt, tạo phím tắt mới với 4 tác vụ theo thứ tự: <b>Chụp ảnh màn hình</b>, <b>Trích xuất văn bản từ hình ảnh</b>, <b>Lấy nội dung của URL</b>, <b>Hiển thị thông báo</b>.</li>
-      <li>Ở Lấy nội dung của URL: dán link bên dưới, phương thức chọn <b>POST</b>, nội dung yêu cầu chọn <b>JSON</b>, thêm trường văn bản tên <b>text</b> với giá trị là <b>Văn bản từ hình ảnh</b>.</li>
-      <li>Ở Hiển thị thông báo: chọn nội dung là <b>Nội dung của URL</b>.</li>
-      <li>Vào Cài đặt iPhone, Trợ năng, Cảm ứng, Chạm vào mặt sau, Chạm hai lần, rồi chọn phím tắt vừa tạo.</li></ol>
-    <div class="actions"><button class="btn main" data-do="inbox-copy">Chép link</button><button class="btn" data-do="inbox-off">Tắt tự ghi</button></div></section>`;
+  return `<section class="block"><h2>Tự ghi từ MoMo</h2><p class="muted">Đang bật. Chép link, rồi làm theo hướng dẫn để cài trên iPhone. Chỉ cần cài một lần.</p>
+    <div class="actions"><button class="btn main" data-do="inbox-copy">Chép link</button><a class="btn" href="huong-dan.html#momo">Xem hướng dẫn</a><button class="btn" data-do="inbox-off">Tắt tự ghi</button></div></section>`;
 }
 async function inboxOn() {
   const inboxKey = newKey();
   try { await openBox(inboxKey); } catch { return say('Không kết nối được hộp thư. Kiểm tra mạng rồi thử lại.', { bad: true }); }
-  if (commit(s => ({ ...s, inboxKey }))) { render(); say('Đã bật. Làm theo các bước để cài Phím tắt.'); }
+  if (commit(s => ({ ...s, inboxKey }))) { render(); say('Đã bật. Giờ chép link và cài Phím tắt.'); }
 }
 async function inboxOff() {
   await fetchInbox();                                    // nothing that already arrived gets lost
