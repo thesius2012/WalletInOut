@@ -1,6 +1,6 @@
 // The inbox between the iPhone shortcut and the app. It keeps sum, shop and time until the app has fetched them.
 // The app holds a secret key; the box name is made from it. The shortcut only knows the name, so it can add but not read.
-import { readReceipt } from './receipt.js';
+import { readReceipt, refusal, wordsOf } from './receipt.js';
 
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type', 'access-control-allow-methods': 'GET, PUT, POST, DELETE', 'access-control-max-age': '86400' };
 const MOST = 200, DAY = 86400000;
@@ -16,12 +16,11 @@ async function boxOf(req) {
 }
 async function add(req, env, box) {
   if (Number(req.headers.get('content-length')) > 20000) return tell('Nội dung quá dài.', 413);
-  let text = await req.text();
-  if (text.length > 20000) return tell('Nội dung quá dài.', 413);
-  try { text = String(JSON.parse(text).text ?? ''); } catch { /* sent as plain text */ }
+  const body = await req.text();
+  if (body.length > 20000) return tell('Nội dung quá dài.', 413);
   if (!await env.DB.prepare('SELECT 1 FROM boxes WHERE box = ?').bind(box).first()) return tell('Hộp thư này không còn. Mở app Chi tiêu, vào Cài đặt để lấy link mới.', 404);
-  const found = readReceipt(text), now = Date.now();
-  if (!found) return tell('Không thấy khoản nào đã trả thành công trên màn hình. Hãy tự ghi trong app.', 422);
+  const text = wordsOf(body), found = readReceipt(text), now = Date.now();
+  if (!found) return tell(refusal(text), 422);
   await env.DB.prepare('DELETE FROM items WHERE box = ? AND at < ?').bind(box, now - 60 * DAY).run();
   const seen = await env.DB.prepare('SELECT COUNT(*) AS n, MAX(CASE WHEN amount = ? AND place = ? AND at > ? THEN 1 ELSE 0 END) AS twice FROM items WHERE box = ?').bind(found.amount, found.place, now - 60000, box).first();
   if (seen.twice) return tell(`${vnd(found.amount)} vừa được ghi rồi.`);
