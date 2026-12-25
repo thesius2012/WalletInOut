@@ -11,5 +11,5 @@ enabled = false
 [[d1_databases]]
 binding = "DB"
 database_name = "chi-tieu"
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "0908f46f-5ec2-47a8-adac-29c4f39176d3"
 migrations_dir = "migrations"

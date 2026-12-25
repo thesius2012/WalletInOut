@@ -60,7 +60,8 @@ chụp màn hình, đọc chữ rồi gửi vào hộp thư (`inbox/`, Cloudflar
 - App ghi vào sổ xong mới báo hộp thư xóa. Số thứ tự đã nhận được nhớ lại, nên không ghi hai lần.
 - Khóa không nằm trong file sao lưu. Đổi máy thì bật lại và lấy link mới.
 - Cách đọc màn hình (`inbox/src/receipt.js`) mới dựa trên mẫu tự đặt, cần chỉnh theo màn hình MoMo thật.
-- `INBOX` trong `app/inbox.js` để trống thì tính năng này ẩn.
+- Địa chỉ hộp thư nằm ở `INBOX` trong `app/inbox.js`. Để trống thì tính năng này ẩn.
+- Đưa bản mới của hộp thư lên: `cd inbox && npm install && npm run deploy`.
 
 ## Chưa làm
 

@@ -1,5 +1,5 @@
 // Talks to the inbox that the iPhone shortcut fills. See inbox/ for the other side.
-export const INBOX = '';                                 // address of the service; empty: the feature is off
+export const INBOX = 'https://chi-tieu-hop-thu.chi-tieu-hop-thu.workers.dev';                                 // address of the service; empty: the feature is off
 
 const hex = bytes => [...bytes].map(b => b.toString(16).padStart(2, '0')).join('');
 export const newKey = () => hex(crypto.getRandomValues(new Uint8Array(32)));
