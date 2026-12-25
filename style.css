@@ -49,6 +49,7 @@ nav { display: flex; background: var(--surface); border-top: 1px solid var(--lin
 nav a { flex: 1; display: grid; justify-items: center; gap: 2px; padding: 8px 0 7px; font-size: .75rem; color: var(--muted); text-decoration: none; }
 nav a:focus-visible { outline-offset: -3px; }
 nav svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+nav a[hidden] { display: none; }
 nav a[aria-current] { color: var(--accent); font-weight: 600; }
 
 /* ---- Ghi ---- */
