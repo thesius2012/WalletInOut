@@ -1,5 +1,7 @@
-// The screens of the shared fund. Rules live in fund.js, money and days in core.js (from the expense app).
+// The screens of the shared fund. Rules live in fund.js; the look, money, days and updates come from the expense app.
 import * as c from './core.js';
+import { money, pressDigit } from './budget.js';
+import { justUpdated, keepFresh } from './update.js';
 import * as f from './fund.js';
 
 const $ = q => document.querySelector(q);
@@ -25,6 +27,7 @@ const entry = (kind, more) => ({ id: f.newId(), kind, amount: 0, who: '', note: 
 let toastTimer, toastAction;
 function say(text, { bad = false, label = '', action = null } = {}) {
   toastAction = action; toast.className = 'show' + (bad ? ' bad' : '');
+  if (action) delete toast.dataset.do; else toast.dataset.do = 'toast';      // a message without a button goes away at a tap
   toast.innerHTML = `<span>${esc(text)}</span>${action ? `<button data-do="toast">${esc(label)}</button>` : ''}`;
   clearTimeout(toastTimer); toastTimer = setTimeout(() => { toast.className = bad ? 'bad' : ''; }, action || bad ? 7000 : 3500);
 }
@@ -47,7 +50,7 @@ async function sync() {
       if (!change(s => (out = f.takeReply(s, sent, reply)).state)) break;
       line = sent.some(e => !had.has(e.id)) ? 'full' : 'ok';
       if (out.lost.length) say(`${out.lost.length > 1 ? 'Vài khoản' : 'Khoản này'} đã được người khác sửa trước, nên giữ theo bản đó. Bạn xem lại nhé.`, { bad: true });
-      else if (out.news.length === 1) { const [e] = out.news; say(`${f.nameOf(state, e.who)} ${e.kind === 'gop' ? 'góp' : 'đi chợ'} ${c.formatVnd(e.amount)}`); }
+      else if (out.news.length === 1) { const [e] = out.news; say(`${f.nameOf(state, e.who)} ${e.kind === 'gop' ? 'góp' : 'đi chợ'} ${money(e.amount)}`); }
       else if (out.news.length) say(`Có ${out.news.length} khoản mới từ mọi người`);
       if (line === 'ok' && state.out.length) again = true;
     } while (again);
@@ -58,23 +61,22 @@ const refresh = () => { if (!['#di-cho', '#gop'].includes(location.hash) && !loc
 function save(...entries) { const ok = change(s => entries.reduce(f.put, s)); if (ok) sync(); return ok; }
 
 /* ---- pieces ---- */
-const icon = { back: 'M15 5l-7 7 7 7', set: 'M4 7h9M17 7h3M4 17h3M11 17h9M13 7a2 2 0 1 0 4 0a2 2 0 1 0-4 0M7 17a2 2 0 1 0 4 0a2 2 0 1 0-4 0', del: 'M9 5h11v14H9l-6-7zM12 9.5l5 5M17 9.5l-5 5' };
-const svg = name => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${icon[name]}"/></svg>`;
+const icon = { back: 'M15 5l-7 7 7 7', close: 'M6 6l12 12M18 6L6 18', set: 'M4 7h9M17 7h3M4 17h3M11 17h9M13 7a2 2 0 1 0 4 0a2 2 0 1 0-4 0M7 17a2 2 0 1 0 4 0a2 2 0 1 0-4 0', del: 'M9 5h11v14H9l-6-7zM12 9.5l5 5M17 9.5l-5 5' };
+const svg = name => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${icon[name]}"/></svg>`;
 const face = id => { const i = f.everybody(state).findIndex(p => p.id === id); return `<i class="face" data-c="${i < 0 ? 0 : i % 6}" aria-hidden="true">${esc([...f.nameOf(state, id).trim()][0] ?? '?')}</i>`; };
-// The plastic market basket: straps over and under, the sum on its label.
-const basket = `<svg class="weave" viewBox="0 0 360 196" preserveAspectRatio="none" aria-hidden="true"><defs><pattern id="w" width="30" height="30" patternUnits="userSpaceOnUse" y="6"><path class="up" d="M0 0h30v30H0z"/><path class="gap" d="M0 0h1.5v30H0zM15 0h1.5v30H15z"/><path class="one" d="M0 1h16.5v13H0z"/><path class="two" d="M15 16h16.5v13H15z"/></pattern></defs><path d="M10 52h340l-15 130a14 14 0 0 1-14 12H39a14 14 0 0 1-14-12z" fill="url(#w)"/><path class="handle" d="M92 50C92-8 268-8 268 50"/><rect class="rim" x="2" y="42" width="356" height="20" rx="10"/></svg>`;
+const cover = (title, text) => `<div class="head"><h1>${title}</h1><p>${text}</p></div>`;
 
 /* ---- first screens ---- */
 function startScreen() {
-  view.innerHTML = `<div class="stack start"><div class="basket small">${basket}</div><h1>Quỹ đi chợ chung</h1><p>Ai góp, ai đi chợ, quỹ còn bao nhiêu. Cả nhóm cùng thấy.</p>
-    <form class="stack" data-form="make"><h2>Tạo quỹ mới</h2>${['Tên bạn', 'Người thứ hai', 'Người thứ ba'].map((t, i) => `<input class="field" name="n${i}" maxlength="40" placeholder="${t}" aria-label="${t}" autocomplete="off" ${i ? '' : 'required'}>`).join('')}<button class="btn main">Tạo quỹ</button></form>
-    <form class="stack" data-form="join"><h2>Đã có người tạo rồi</h2><input class="field" name="link" placeholder="Dán link mời vào đây" aria-label="Link mời" autocomplete="off" required><button class="btn">Vào quỹ</button></form></div>`;
+  view.innerHTML = `<div class="page">${cover('Quỹ đi chợ chung', 'Ai góp, ai đi chợ, quỹ còn bao nhiêu. Cả nhóm cùng thấy.')}<div class="pad set">
+    <form class="block" data-form="make"><h2>Tạo quỹ mới</h2>${['Tên bạn', 'Người thứ hai', 'Người thứ ba'].map((t, i) => `<input class="field" name="n${i}" maxlength="40" placeholder="${t}" aria-label="${t}" autocomplete="off" ${i ? '' : 'required'}>`).join('')}<button class="btn main">Tạo quỹ</button></form>
+    <form class="block" data-form="join"><h2>Đã có người tạo rồi</h2><input class="field" name="link" placeholder="Dán link mời vào đây" aria-label="Link mời" autocomplete="off" required><button class="btn">Vào quỹ</button></form></div></div>`;
 }
 function whoScreen() {
   const list = f.people(state);
   if (!list.length) { view.innerHTML = `<div class="empty"><p>${line === 'off' ? 'Chưa có mạng nên chưa mở được quỹ.' : line === 'none' ? 'Link này không đúng, hoặc quỹ không còn. Xin lại link từ người tạo quỹ.' : 'Đang mở quỹ…'}</p>${line === 'off' ? '<button class="btn" data-do="retry">Thử lại</button>' : line === 'none' ? '<button class="btn" data-do="forget">Về màn hình đầu</button>' : ''}</div>`; return; }
-  view.innerHTML = `<div class="stack start"><div class="basket small">${basket}</div><h1>${esc(f.fundName(state))}</h1><p>Bạn là ai trong nhóm?</p><div class="list">${list.map(p => `<button class="item" data-do="me" data-id="${p.id}">${face(p.id)}<span>${esc(p.note)}</span></button>`).join('')}</div>
-    <form class="line" data-form="new-me"><input class="field" name="name" maxlength="40" placeholder="Tên khác" aria-label="Tên khác" autocomplete="off" required><button class="btn">Thêm tôi</button></form></div>`;
+  view.innerHTML = `<div class="page">${cover(esc(f.fundName(state)), 'Bạn là ai trong nhóm?')}<div class="pad"><div class="list">${list.map(p => `<button class="item" data-do="me" data-id="${p.id}"><span class="who">${face(p.id)}<span>${esc(p.note)}</span></span></button>`).join('')}</div>
+    <form class="line" data-form="new-me"><input class="field" name="name" maxlength="40" placeholder="Tên khác" aria-label="Tên khác" autocomplete="off" required><button class="btn">Thêm tôi</button></form></div></div>`;
 }
 
 /* ---- home ---- */
@@ -89,60 +91,67 @@ function notice() {
   return box(`<p>${iphone ? 'Bấm Chia sẻ, chọn <b>Thêm vào MH chính</b> để lần sau mở như một app.' : 'Mở menu của trình duyệt, chọn <b>Thêm vào màn hình chính</b> để lần sau mở như một app.'}</p><button class="btn link" data-do="hide">Đã hiểu</button>`);
 }
 function homeScreen() {
-  const now = today().slice(0, 7), left = f.balance(state), m = f.monthView(state, month), text = c.formatVnd(left), label = `Tháng ${Number(month.slice(5))}${month.slice(0, 4) === now.slice(0, 4) ? '' : '/' + month.slice(0, 4)}`;
+  const now = today().slice(0, 7), { left, of, part } = f.purse(state, today()), m = f.monthView(state, month), label = `Tháng ${Number(month.slice(5))}${month.slice(0, 4) === now.slice(0, 4) ? '' : '/' + month.slice(0, 4)}`;
   const nothing = !state.entries.concat(state.out).some(e => (e.kind === 'chi' || e.kind === 'gop') && !e.gone), waiting = new Set(state.out.map(e => e.id)), top = view.scrollTop;
-  view.innerHTML = `<div class="stack">
-    <header class="title"><h1>${esc(f.fundName(state))}</h1><a class="round" href="#caidat" aria-label="Cài đặt">${svg('set')}</a></header>${notice()}
-    <div class="basket">${basket}<div class="plate${left < 0 ? ' low' : ''}"><p>${left < 0 ? 'Quỹ đang âm' : 'Quỹ còn'}</p><output class="sum${text.length > 11 ? ' longer' : text.length > 9 ? ' long' : ''}">${text}</output></div></div>
-    <div class="two"><a class="btn main" href="#di-cho">Đi chợ</a><a class="btn" href="#gop">Góp quỹ</a></div>
+  view.innerHTML = `<div class="page home">
+    <div class="head${left < 0 ? ' warned' : ''}"><div class="bar"><h1>${esc(f.fundName(state))}</h1><a class="round" href="#caidat" aria-label="Cài đặt">${svg('set')}</a></div>
+      <div class="purse"><div><p>${left < 0 ? 'Quỹ đang âm' : 'Quỹ còn'}</p><output class="big${Math.abs(left) >= 1e7 ? ' long' : ' mid'}">${money(left)}</output><p>${left < 0 ? 'Góp thêm để bù lại' : of ? `trong ${money(of)} của tháng ${Number(now.slice(5))}` : 'Chưa có tiền trong quỹ'}</p></div>${of > 0 && left >= 0 ? `<div class="glass"><b>${part}%</b><i></i></div>` : ''}</div></div>
+    <div class="pad">${notice()}
     ${nothing ? `<div class="empty"><p>Chưa có khoản nào. Ai góp trước thì bấm Góp quỹ.</p><button class="btn" data-do="invite">Gửi link mời</button></div>` : `
-    <section class="block"><div class="month"><button data-do="month" data-by="-1" aria-label="Tháng trước">‹</button><h2>${label}</h2><button data-do="month" data-by="1" aria-label="Tháng sau" ${month >= now ? 'disabled' : ''}>›</button></div>
-      <table><thead><tr><th scope="col"><span class="away">Người</span></th><th scope="col">Góp</th><th scope="col">Đi chợ</th></tr></thead>
-      <tbody>${m.people.map(p => `<tr><th scope="row"><div class="who">${face(p.id)}<span>${esc(p.name)}</span></div></th><td>${p.given ? c.formatVnd(p.given) : '<span class="muted">chưa góp</span>'}</td><td>${p.trips ? `${c.formatVnd(p.spent)}<small>${p.trips} lần</small>` : '<span class="muted">0đ</span>'}</td></tr>`).join('')}</tbody>
-      <tfoot><tr><th scope="row">Cả nhóm</th><td>${c.formatVnd(m.given)}</td><td>${c.formatVnd(m.spent)}</td></tr></tfoot></table></section>
-    <section>${m.days.map(d => `<div class="group"><h3>${c.dayLabel(d.date, today())}</h3><div class="list">${d.items.map(e => `<a class="item" href="#sua-${e.id}">${face(e.who)}<span>${esc(e.note || (e.kind === 'gop' ? 'Góp quỹ' : 'Đi chợ'))}<small>${esc(f.nameOf(state, e.who))}${e.kind === 'gop' ? ' góp' : ''}${waiting.has(e.id) ? ', chờ gửi' : ''}</small></span><b class="amount ${e.kind}">${e.kind === 'gop' ? '+' : '−'}${c.formatVnd(e.amount)}</b></a>`).join('')}</div></div>`).join('') || `<p class="muted center">${label} chưa có khoản nào.</p>`}</section>`}
-  </div>`;
+      <div class="title month"><div class="step"><button data-do="month" data-by="-1" aria-label="Tháng trước">‹</button><h2>${label}</h2><button data-do="month" data-by="1" aria-label="Tháng sau" ${month >= now ? 'disabled' : ''}>›</button></div></div>
+      <div class="card"><table><thead><tr><th scope="col"><span class="away">Người</span></th><th scope="col">Góp</th><th scope="col">Đi chợ</th></tr></thead>
+        <tbody>${m.people.map(p => `<tr><th scope="row"><div class="who">${face(p.id)}<span>${esc(p.name)}</span></div></th><td>${p.given ? money(p.given) : '<span class="muted">chưa góp</span>'}</td><td>${p.trips ? `${money(p.spent)}<small>${p.trips} lần</small>` : '<span class="muted">0 đ</span>'}</td></tr>`).join('')}</tbody>
+        <tfoot><tr><th scope="row">Cả nhóm</th><td>${money(m.given)}</td><td>${money(m.spent)}</td></tr></tfoot></table></div>
+      ${m.days.map(d => `<section><div class="day-head"><h2>${c.dayLabel(d.date, today())}</h2></div><div class="list">${d.items.map(e => `<a class="item" href="#sua-${e.id}"><span class="who">${face(e.who)}<span>${esc(e.note || (e.kind === 'gop' ? 'Góp quỹ' : 'Đi chợ'))}<small>${esc(f.nameOf(state, e.who))}${e.kind === 'gop' ? ' góp' : ''}${waiting.has(e.id) ? ', chờ gửi' : ''}</small></span></span><b class="amount ${e.kind}">${e.kind === 'gop' ? '+' : '−'}${money(e.amount)}</b></a>`).join('')}</div></section>`).join('') || `<p class="muted center">${label} chưa có khoản nào.</p>`}`}</div>
+    <div class="foot"><a class="btn" href="#gop">Góp quỹ</a><a class="btn main" href="#di-cho">Đi chợ</a></div></div>`;
+  const level = $('.glass i'); if (level) level.style.height = part + '%';
   view.scrollTop = top;
 }
 
 /* ---- write one entry ---- */
 let draft = null;
 function openDraft(hash) {
-  if (hash.startsWith('#sua-')) { const e = f.entryOf(state, hash.slice(5)); return e && (e.kind === 'chi' || e.kind === 'gop') ? { ...e, old: e, entry: c.amountToEntry(e.amount) } : null; }
+  if (hash.startsWith('#sua-')) { const e = f.entryOf(state, hash.slice(5)); return e && (e.kind === 'chi' || e.kind === 'gop') ? { ...e, old: e, entry: String(e.amount) } : null; }
   return { ...entry(hash === '#gop' ? 'gop' : 'chi', { who: state.me }), entry: '' };
 }
-function paintSum() {
-  const [whole, part] = draft.entry.split(','), all = c.formatVnd(c.entryToAmount(draft.entry)), typed = draft.entry ? c.groupDigits(whole) + (part === undefined ? '' : '.' + part) : '';
-  $('.write .sum').innerHTML = `${typed}<span class="rest">${draft.entry ? all.slice(typed.length) : '0đ'}</span>`;
+const tooSmall = n => n > 0 && n < 1000 && n !== draft.old?.amount;      // nothing costs less than 1.000 đ: the zeros are missing
+const cleaned = () => { const { old, entry: typed, ...e } = draft; return { ...e, amount: Number(typed), note: e.note.trim() }; };
+function paintSum() {                                    // changes in place, so quick typing never loses a tap
+  const e = cleaned(), n = e.amount, small = tooSmall(n), then = n ? f.balance(f.put(state, e)) : 0, sum = $('.record .sum'), line = $('.effect'), button = $('.record .save');
+  sum.textContent = money(n); sum.classList.toggle('long', n >= 1e8);
+  line.className = 'effect' + (n && !small && then < 0 ? ' over' : '');
+  line.textContent = !n ? 'Nhập số tiền' : small ? `Bấm 000 để thành ${money(n * 1000)}` : then < 0 ? `Quỹ sẽ âm ${money(-then)}` : `Quỹ sẽ còn ${money(then)}`;
+  button.classList.toggle('off', !n || small); button.classList.toggle('main', !!n && !small);
 }
+const showDay = day => day.split('-').reverse().join('/');
 function writeScreen() {
-  const chi = draft.kind === 'chi', who = f.people(state), list = who.some(p => p.id === draft.who) ? who : [...who, ...f.everybody(state).filter(p => p.id === draft.who)], k = (n, label = n) => `<button data-key="${n}">${label}</button>`;
-  view.innerHTML = `<div class="write">
-    <header class="title"><button class="round" data-do="back" aria-label="Quay lại">${svg('back')}</button><h1>${draft.old ? (chi ? 'Sửa lần đi chợ' : 'Sửa khoản góp') : chi ? 'Đi chợ' : 'Góp quỹ'}</h1><label class="day"><span>${c.dayLabel(draft.date, today())}</span><input type="date" aria-label="Ngày" min="2020-01-01" max="${today()}" value="${draft.date}"></label></header>
-    <output class="sum" aria-label="Số tiền"></output>
-    <fieldset><legend>${chi ? 'Ai đi chợ?' : 'Ai góp?'}</legend><div class="chips">${list.map(p => `<button class="chip" data-do="who" data-id="${p.id}" aria-pressed="${p.id === draft.who}">${face(p.id)}${esc(p.note)}</button>`).join('')}</div></fieldset>
-    <input class="field" id="note" maxlength="120" placeholder="${chi ? 'Mua gì? Rau, thịt, trứng…' : 'Ghi chú'}" aria-label="${chi ? 'Mua gì' : 'Ghi chú'}" autocomplete="off" enterkeyhint="done" value="${esc(draft.note)}">
-    ${draft.old ? '<button class="btn link low" data-do="delete">Xóa khoản này</button>' : ''}
-    <div class="keys">${k(1)}${k(2)}${k(3)}<button data-key="back" aria-label="Xóa một số">${svg('del')}</button>${k(4)}${k(5)}${k(6)}<button class="save" data-do="save">Lưu</button>${k(7)}${k(8)}${k(9)}${k(',')}<button class="zero" data-key="0">0</button></div></div>`;
+  const chi = draft.kind === 'chi', who = f.people(state), list = who.some(p => p.id === draft.who) ? who : [...who, ...f.everybody(state).filter(p => p.id === draft.who)], ask = chi ? 'Ai đi chợ?' : 'Ai góp?';
+  view.innerHTML = `<div class="record"><div class="top"><div class="bar"><h1>${draft.old ? (chi ? 'Sửa lần đi chợ' : 'Sửa khoản góp') : chi ? 'Đi chợ' : 'Góp quỹ'}</h1>${draft.old ? '<button class="pill soft low" data-do="delete">Xóa</button>' : ''}<button class="round" data-do="back" aria-label="Đóng">${svg('close')}</button></div></div>
+    <div class="sum-box" aria-live="polite"><output class="sum" aria-label="Số tiền"></output><p class="effect"></p></div>
+    <div class="cats"><h2>${ask}</h2><div class="tabs" role="group" aria-label="${ask}">${list.map(p => `<button class="cat" data-do="who" data-id="${p.id}" aria-pressed="${p.id === draft.who}">${face(p.id)}${esc(p.note)}</button>`).join('')}</div></div>
+    <div class="note-row"><label><span>${chi ? 'Mua gì' : 'Ghi chú'}</span><input class="field" id="note" maxlength="120" placeholder="${chi ? 'Rau, thịt, trứng…' : 'Ví dụ: tháng 12'}" aria-label="${chi ? 'Mua gì' : 'Ghi chú'}" autocomplete="off" enterkeyhint="done" value="${esc(draft.note)}"></label><label class="day"><span>Ngày</span><span class="field">${showDay(draft.date)}</span><input type="date" aria-label="Ngày" min="2020-01-01" max="${today()}" value="${draft.date}"></label></div>
+    <div class="keys">${[1, 2, 3, 4, 5, 6, 7, 8, 9, '000', 0].map(n => `<button data-key="${n}">${n}</button>`).join('')}<button data-key="back" aria-label="Xóa một số">${svg('del')}</button></div>
+    <div class="foot"><button class="btn save" data-do="save">${draft.old ? 'Lưu thay đổi' : chi ? 'Ghi lần đi chợ' : 'Ghi khoản góp'}</button></div></div>`;
   paintSum();
 }
 function saveDraft() {
-  const amount = c.entryToAmount(draft.entry), { old, entry: typed, ...e } = draft;
-  if (!amount) return say('Nhập số tiền trước. 45 là 45.000đ.', { bad: true });
+  const { old } = draft, e = cleaned(), { amount } = e;
+  if (!amount) return say('Nhập số tiền trước.', { bad: true });
+  if (tooSmall(amount)) return say(`${money(amount)} thì nhỏ quá. Bấm 000 để thành ${money(amount * 1000)}.`, { bad: true });
   if (!e.who) return say(e.kind === 'chi' ? 'Chọn ai đi chợ.' : 'Chọn ai góp.', { bad: true });
-  if (!save({ ...e, amount, note: e.note.trim() })) return;
+  if (!save(e)) return;
   month = e.date.slice(0, 7); go('');
-  say(`${old ? 'Đã sửa' : 'Đã ghi'} ${c.formatVnd(amount)}. Quỹ còn ${c.formatVnd(f.balance(state))}`);
+  say(`${old ? 'Đã sửa' : 'Đã ghi'} ${money(amount)}. Quỹ còn ${money(f.balance(state))}`);
 }
 
 /* ---- settings ---- */
 function settingsScreen() {
-  view.innerHTML = `<div class="stack"><header class="title"><button class="round" data-do="back" aria-label="Quay lại">${svg('back')}</button><h1>Cài đặt</h1></header>
-    <section class="block"><h2>Link mời</h2><p class="muted">Ai có link này đều xem và sửa được quỹ, nên chỉ gửi cho người trong nhóm. Giữ lại link để mở quỹ khi đổi máy.</p><div class="two"><button class="btn main" data-do="invite">Gửi link</button><button class="btn" data-do="copy">Chép link</button></div></section>
-    <section class="block"><h2>Người trong nhóm</h2>${f.people(state).map(p => `<div class="line">${face(p.id)}<input class="field" data-name="${p.id}" maxlength="40" aria-label="Tên của ${esc(p.note)}" value="${esc(p.note)}">${p.id === state.me ? '<span class="muted">là bạn</span>' : `<button class="btn link low" data-do="drop" data-id="${p.id}" aria-label="Bỏ ${esc(p.note)}">Bỏ</button>`}</div>`).join('')}
+  view.innerHTML = `<div class="page"><div class="head"><div class="bar"><button class="round" data-do="back" aria-label="Quay lại">${svg('back')}</button><h1>Cài đặt</h1></div></div><div class="pad set">
+    <section class="block"><h2>Link mời</h2><p class="muted">Ai có link này đều xem và sửa được quỹ, nên chỉ gửi cho người trong nhóm. Giữ lại link để mở quỹ khi đổi máy.</p><div class="actions"><button class="btn main" data-do="invite">Gửi link</button><button class="btn" data-do="copy">Chép link</button></div></section>
+    <section class="block"><h2>Người trong nhóm</h2>${f.people(state).map(p => `<div class="person">${face(p.id)}<input class="field" data-name="${p.id}" maxlength="40" aria-label="Tên của ${esc(p.note)}" value="${esc(p.note)}">${p.id === state.me ? '<span class="muted">là bạn</span>' : `<button class="btn link low" data-do="drop" data-id="${p.id}" aria-label="Bỏ ${esc(p.note)}">Bỏ</button>`}</div>`).join('')}
       <form class="line" data-form="add"><input class="field" name="name" maxlength="40" placeholder="Thêm người" aria-label="Tên người mới" autocomplete="off" required><button class="btn">Thêm</button></form></section>
     <section class="block"><h2>Tên quỹ</h2><input class="field" id="fund-name" maxlength="40" aria-label="Tên quỹ" value="${esc(f.fundName(state))}"></section>
-    <section class="block"><h2>Trên máy này</h2><button class="btn" data-do="csv">Tải file Excel</button><button class="btn" data-do="not-me">Đổi người dùng máy này</button></section></div>`;
+    <section class="block"><h2>Trên máy này</h2><div class="actions"><button class="btn" data-do="csv">Tải file Excel</button><button class="btn" data-do="not-me">Đổi người dùng máy này</button></div></section></div></div>`;
 }
 
 /* ---- moving around ---- */
@@ -156,6 +165,7 @@ function route() {
 function render() {
   if (state.me && !f.people(state).some(p => p.id === state.me)) change(s => ({ ...s, me: '' }));      // somebody took this person out
   if (!key) startScreen(); else if (!state.me) whoScreen(); else if (draft) writeScreen(); else if (location.hash === '#caidat') settingsScreen(); else homeScreen();
+  $('meta[name=theme-color]').content = getComputedStyle($('.head') ?? document.body).backgroundColor;      // the bar of the phone above the app
 }
 const copy = async () => { try { await navigator.clipboard.writeText(inviteLink(key)); say('Đã chép link mời'); } catch { prompt('Chép link này:', inviteLink(key)); } };
 const actions = {
@@ -166,9 +176,9 @@ const actions = {
   'not-me'() { if (change(s => ({ ...s, me: '' }))) go(''); },
   hide() { local.set('quy:installed', '1'); render(); },
   month({ by }) { month = c.shiftMonth(month, Number(by)); render(); },
-  who({ id }) { draft.who = id; for (const b of view.querySelectorAll('.chip')) b.setAttribute('aria-pressed', b.dataset.id === id); },
+  who({ id }) { draft.who = id; for (const b of view.querySelectorAll('.cat')) b.setAttribute('aria-pressed', b.dataset.id === id); },
   save: saveDraft, copy,
-  delete() { const e = draft.old; if (save({ ...e, gone: 1 })) { go(''); say(`Đã xóa ${c.formatVnd(e.amount)}`, { label: 'Hoàn tác', action: () => { if (save({ ...e, gone: 0 })) render(); } }); } },
+  delete() { const e = draft.old; if (save({ ...e, gone: 1 })) { go(''); say(`Đã xóa ${money(e.amount)}`, { label: 'Hoàn tác', action: () => { if (save({ ...e, gone: 0 })) render(); } }); } },
   drop({ id }) { const p = f.people(state).find(x => x.id === id); if (p && save({ ...p, gone: 1 })) { render(); say(`Đã bỏ ${p.note}. Các khoản cũ vẫn còn.`, { label: 'Hoàn tác', action: () => { if (save({ ...p, gone: 0 })) render(); } }); } },
   async invite() { if (!navigator.share) return copy(); try { await navigator.share({ title: f.fundName(state), text: `Vào ${f.fundName(state)} chung nè:`, url: inviteLink(key) }); } catch (e) { if (e.name !== 'AbortError') copy(); } },
   csv() { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([f.toCsv(state)], { type: 'text/csv' })); a.download = `quy-di-cho-${today()}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000); },
@@ -190,19 +200,19 @@ const forms = {
 };
 document.addEventListener('click', e => {
   const press = e.target.closest('[data-key]'), act = e.target.closest('[data-do]');
-  if (press && draft) { draft.entry = c.pressKey(draft.entry, press.dataset.key); paintSum(); } else if (act) actions[act.dataset.do]?.(act.dataset);
+  if (press && draft) { draft.entry = pressDigit(draft.entry, press.dataset.key); paintSum(); } else if (act) actions[act.dataset.do]?.(act.dataset);
 });
 document.addEventListener('submit', e => { e.preventDefault(); forms[e.target.dataset.form]?.(new FormData(e.target), e.target); });
 document.addEventListener('input', e => { if (e.target.id === 'note') draft.note = e.target.value; });
 document.addEventListener('keydown', e => {
   if (!draft || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.target.id === 'note') { if (e.key === 'Enter') e.target.blur(); return; }
-  const k = /^[0-9,]$/.test(e.key) ? e.key : e.key === '.' ? ',' : e.key === 'Backspace' ? 'back' : '';
-  if (k) { e.preventDefault(); draft.entry = c.pressKey(draft.entry, k); paintSum(); }
+  const k = /^[0-9]$/.test(e.key) ? e.key : e.key === 'Backspace' ? 'back' : '';
+  if (k) { e.preventDefault(); draft.entry = pressDigit(draft.entry, k); paintSum(); }
 });
 document.addEventListener('change', e => {
   const t = e.target, text = t.value.trim();
-  if (t.type === 'date' && draft) { if (t.validity.valid && t.value) draft.date = t.value; else t.value = draft.date; t.previousElementSibling.textContent = c.dayLabel(draft.date, today()); }
+  if (t.type === 'date' && draft) { if (t.validity.valid && t.value) draft.date = t.value; else t.value = draft.date; t.previousElementSibling.textContent = showDay(draft.date); }
   if (t.dataset.name) { const p = f.people(state).find(x => x.id === t.dataset.name); if (!p || !text) t.value = p?.note ?? ''; else if (text !== p.note && save({ ...p, note: text })) say('Đã đổi tên'); }
   if (t.id === 'fund-name') { if (!text) t.value = f.fundName(state); else if (text !== f.fundName(state) && save(entry('ten', { id: 'ten', note: text }))) say('Đã đổi tên quỹ'); }
 });
@@ -211,4 +221,6 @@ addEventListener('storage', e => { if (e.key === book) { state = f.readState(e.n
 document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
 setInterval(() => { if (!document.hidden && line !== 'none') sync(); }, 15000);
 route(); sync();
-navigator.serviceWorker?.register('sw.js').catch(() => {});
+if (justUpdated()) say('App đã lên bản mới.');
+// Home only shows what is stored; the other screens may hold something half typed.
+keepFresh(() => !!key && !!state.me && !draft && location.hash !== '#caidat' && !busy && !(toastAction && toast.classList.contains('show')));

@@ -111,3 +111,6 @@ test('a budget spent to the last dong leaves nothing, not no budget, and the dai
 test('a past period does not count what was spent after it', () => {
   const r = b.report({ ...emptyState(), expenses: [exp('an', 5, '2026-11-30'), exp('an', 7, '2026-12-01'), exp('an', 9, '2027-11-02')] }, '2026-11', '2027-11-05'); assert.deepEqual([r.total, r.weeks.at(-1).total], [5, 5]);
 });
+test('money is written the Vietnamese way', () => {
+  for (const [n, text] of [[45000, '45.000 đ'], [1234567, '1.234.567 đ'], [0, '0 đ'], [-20000, '−20.000 đ']]) assert.equal(b.money(n), text);
+});

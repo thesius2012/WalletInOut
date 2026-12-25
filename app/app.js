@@ -5,6 +5,7 @@ import * as v from './views.js';
 import { createStore, KEY } from './store.js';
 import { INBOX, closeBox, markDone, newKey, openBox, sendAddress, waitingItems } from './inbox.js';
 import { fundLink, readInvite } from './fund-link.js';
+import { justUpdated, keepFresh } from './update.js';
 import { chooseApps, payApps, payLink, readQr, shownApps } from './pay.js';
 
 const $ = (q, root = document) => root.querySelector(q);
@@ -507,29 +508,11 @@ document.addEventListener('visibilitychange', () => {
 try { store = createStore(localStorage); } catch { /* storage is blocked */ }
 if (store) {
   arrive();
-  let updated = false;
-  try { updated = !!sessionStorage.getItem('updated'); sessionStorage.removeItem('updated'); } catch { /* only the message is lost */ }
-  if (updated) say('App đã lên bản mới.');
+  if (justUpdated()) say('App đã lên bản mới.');
   else if (store.get().autoScan && where().name === 'tong-quan' && !store.get().expenses.some(e => e.id === store.get().pending || e.ask)) { go('them'); openScanner(); }
   fetchInbox();
   addEventListener('online', fetchInbox);
 }
 else view.innerHTML = '<div class="empty"><p>Trình duyệt đang chặn việc lưu dữ liệu nên app không chạy được. Hãy tắt chế độ ẩn danh hoặc cho phép trang này lưu dữ liệu, rồi mở lại.</p></div>';
-
-/* ---- a new version: fetched in the background, shown as soon as nothing can get lost ---- */
-if ('serviceWorker' in navigator) {
-  const sw = navigator.serviceWorker;
-  let running = !!sw.controller, waiting = 0;            // no controller yet: this is the first install, not an update
-  const idle = () => ['tong-quan', 'giao-dich', 'bao-cao', 'quy', 'lich'].includes(where().name) && !document.hidden && !sheet.open && !scanner.open && !fetching && !(toastAction && toast.classList.contains('show')) && !document.activeElement?.matches('input, select');
-  if (store) sw.addEventListener('controllerchange', () => {
-    if (!running) { running = true; return; }
-    waiting ||= setInterval(() => {
-      if (!idle()) return;
-      clearInterval(waiting);
-      try { sessionStorage.setItem('updated', '1'); } catch { /* only the message is lost */ }
-      location.reload();
-    }, 1000);
-  });
-  // An iPhone keeps the app open for days, so it also looks each time the app comes back.
-  sw.register('sw.js').then(reg => document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); })).catch(() => {});
-}
+// Read-only screens may reload into a new version; the others hold something that is not saved yet.
+if (store) keepFresh(() => ['tong-quan', 'giao-dich', 'bao-cao', 'quy', 'lich'].includes(where().name) && !sheet.open && !scanner.open && !fetching && !(toastAction && toast.classList.contains('show')));

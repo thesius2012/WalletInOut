@@ -142,6 +142,12 @@ test('the file for Excel holds the money, and no cell runs as a formula', () => 
   let s = f.put(an.state, row('gop', 500000, A)); s = f.put(s, row('chi', 45000, C, { note: '=1+1, "cá"' })); s = f.put(s, row('chi', 1, A, { gone: 1 }));
   assert.equal(f.toCsv(s), '\ufeffNgày,Loại,Người,Số tiền,Ghi chú\r\n2026-12-25,Góp quỹ,An,500000,\r\n2026-12-25,Đi chợ,Chi,-45000,"\'=1+1, ""cá"""\r\n');
 });
+test('the tube shows what is left of the money there was this month', async () => {
+  assert.deepEqual(f.purse(an.state, day), { left: 0, of: 0, part: 0 });
+  write(an, row('gop', 400000, A, { date: '2026-11-30' })); write(an, row('chi', 100000, A, { date: '2026-11-30' })); write(an, row('gop', 700000, B)); write(an, row('chi', 250000, C));
+  assert.deepEqual(f.purse(an.state, day), { left: 750000, of: 1000000, part: 75 });
+  write(an, row('chi', 900000, C)); assert.deepEqual(f.purse(an.state, day), { left: -150000, of: 1000000, part: 0 });
+});
 test('a stored book that is damaged is not taken', () => {
   assert.deepEqual(f.readState(JSON.stringify(an.state)), an.state);
   for (const t of [null, '', 'x', 'null', '{}', '{"rev":1}', '{"me":"","rev":0,"entries":{},"out":[]}', '{"me":"","rev":0,"entries":[null],"out":[]}']) assert.equal(f.readState(t), null, t);

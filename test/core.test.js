@@ -2,41 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as c from '../app/core.js';
 
-const type = (keys, start = '') => [...keys].reduce(c.pressKey, start);
 const exp = (id, amount, date, cat = 'an', note = '', at = 0) => ({ id, amount, date, cat, note, at });
 const state = (expenses, extra = {}) => ({ ...c.emptyState(), expenses, ...extra });
 
-test('typed digits count thousands of dong', () => {
-  assert.equal(c.entryToAmount(type('45')), 45000);
-  assert.equal(c.entryToAmount(type('3500')), 3500000);
-  assert.equal(c.entryToAmount(''), 0);
-});
-test('a comma gives amounts below one thousand', () => {
-  assert.equal(c.entryToAmount(type('45,5')), 45500);
-  assert.equal(c.entryToAmount(type('0,25')), 250);
-  assert.equal(c.entryToAmount(type(',5')), 500);
-});
-test('the entry refuses keys that make no number', () => {
-  assert.equal(type('1,2,3'), '1,23');
-  assert.equal(type('007'), '7');
-  assert.equal(type('1,2345'), '1,234');
-  assert.equal(type('1234567'), '123456');
-});
-test('backspace removes the last key', () => {
-  assert.equal(c.pressKey('45', 'back'), '4');
-  assert.equal(c.pressKey('', 'back'), '');
-});
-test('an amount turns back into the same entry', () => {
-  for (const n of [45000, 45500, 250, 3500000, 1001]) assert.equal(c.entryToAmount(c.amountToEntry(n)), n);
-  assert.equal(c.amountToEntry(45000), '45');
-  assert.equal(c.amountToEntry(45500), '45,5');
-});
-test('money is written the Vietnamese way', () => {
-  assert.equal(c.formatVnd(45000), '45.000đ');
-  assert.equal(c.formatVnd(1234567), '1.234.567đ');
-  assert.equal(c.formatVnd(0), '0đ');
-  assert.equal(c.formatVnd(-20000), '-20.000đ');
-});
 test('a day key uses the local day, also just after midnight', () => {
   assert.equal(c.dayKey(new Date(2026, 0, 5, 0, 10)), '2026-01-05');
   assert.equal(c.dayKey(new Date(2026, 11, 31, 23, 59)), '2026-12-31');
@@ -168,9 +136,6 @@ test('the day is that of the phone, not of London', () => {
     assert.equal(c.dayKey(new Date(at)), '2027-01-01');
     assert.equal(c.takeItems(c.emptyState(), [{ id: 1, amount: 5, place: '', at }]).state.expenses[0].date, '2027-01-01');
   } finally { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; }
-});
-test('the largest and the smallest sum pass through the keypad unchanged', () => {
-  for (const n of [1, 999999999]) assert.equal(c.entryToAmount(type(c.amountToEntry(n))), n);
 });
 test('spaces that the phone keyboard adds do not spoil a search', () => {
   assert.equal(c.history(state([exp('a', 1, '2026-12-01', 'khac', 'Phở')]), { text: ' phở ' }).length, 1);

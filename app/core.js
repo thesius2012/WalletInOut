@@ -12,25 +12,7 @@ export const CATEGORIES = [
 export const emptyState = () => ({ v: 1, expenses: [], categories: CATEGORIES.map(c => ({ ...c })), budget: 0, plans: {}, moves: {}, marks: {}, startDay: 1, backupAt: 0, snoozeUntil: 0, payApp: '', myApps: [], pending: '', autoScan: false, inboxKey: '', fundKey: '', seen: [] });
 
 /* ---- money ---- */
-// An entry is what the keypad typed, in thousands of dong: "45" is 45.000đ, "45,5" is 45.500đ.
-export function pressKey(entry, key) {
-  if (key === 'back') return entry.slice(0, -1);
-  const [whole, part] = entry.split(',');
-  if (key === ',') return part === undefined ? (whole || '0') + ',' : entry;
-  if (part !== undefined) return part.length < 3 ? entry + key : entry;
-  if (whole === '0') return key;
-  return whole.length < 6 ? entry + key : entry;
-}
-export function entryToAmount(entry) {
-  const [whole, part = ''] = entry.split(',');
-  return Number(whole || 0) * 1000 + Number(part.padEnd(3, '0'));
-}
-export function amountToEntry(amount) {
-  const part = String(amount % 1000).padStart(3, '0').replace(/0+$/, '');
-  return Math.floor(amount / 1000) + (part ? ',' + part : '');
-}
 export const groupDigits = n => String(n).replace(/\B(?=(\d{3})+$)/g, '.');
-export const formatVnd = n => (n < 0 ? '-' : '') + groupDigits(Math.abs(Math.round(n))) + 'đ';
 
 /* ---- days: always local, as YYYY-MM-DD ---- */
 const two = n => String(n).padStart(2, '0');

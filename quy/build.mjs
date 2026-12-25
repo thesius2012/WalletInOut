@@ -1,4 +1,4 @@
-// Makes quy/dist: the pages, with money and day rules and fonts taken from the expense app.  node quy/build.mjs
+// Makes quy/dist: the pages, with the look, the money and day rules and the fonts taken from the expense app.  node quy/build.mjs
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -8,8 +8,9 @@ const here = import.meta.dirname, main = path.join(here, '..', 'app');
 export function build(out = path.join(here, 'dist')) {
   fs.rmSync(out, { recursive: true, force: true });
   fs.cpSync(path.join(here, 'app'), out, { recursive: true });
-  for (const f of ['bvp-400', 'bvp-400-vi', 'bvp-600', 'bvp-600-vi'].map(n => n + '.woff2').concat('OFL-BeVietnamPro.txt')) fs.copyFileSync(path.join(main, 'fonts', f), path.join(out, 'fonts', f));
-  fs.copyFileSync(path.join(main, 'core.js'), path.join(out, 'core.js'));
+  fs.mkdirSync(path.join(out, 'fonts'), { recursive: true });
+  for (const f of ['400', '500', '600', '700'].flatMap(n => [`bvp-${n}`, `bvp-${n}-vi`]).map(n => n + '.woff2').concat('OFL-BeVietnamPro.txt')) fs.copyFileSync(path.join(main, 'fonts', f), path.join(out, 'fonts', f));
+  for (const [from, to = from] of [['core.js'], ['budget.js'], ['update.js'], ['style.css', 'look.css']]) fs.copyFileSync(path.join(main, from), path.join(out, to));
   const hash = createHash('sha256'), sw = path.join(out, 'sw.js');
   for (const f of fs.readdirSync(out, { recursive: true, withFileTypes: true }).filter(e => e.isFile()).map(e => path.join(e.parentPath, e.name)).sort()) hash.update(path.relative(out, f)).update(fs.readFileSync(f));
   const version = hash.digest('hex').slice(0, 10);

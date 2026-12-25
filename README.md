@@ -40,6 +40,7 @@ node tools/publish.mjs https://thesius2012@github.com/thesius2012/WalletInOut.gi
 ```
 
 `app/pay.js` đọc mã VietQR, `app/banks.js` là danh sách ngân hàng (làm mới bằng `node tools/update-banks.mjs`).
+`app/update.js` là phần tự lên bản mới, dùng chung cho cả hai app.
 `app/fund-link.js` là nút mở Quỹ đi chợ (chỉ hiện khi đã dán link mời trong Cài đặt).
 `app/core.js` là quy tắc và sao lưu, `app/budget.js` là quỹ, hạn mức, kỳ, `app/store.js` là lưu trữ.
 `app/views.js` dựng các màn hình, `app/app.js` nối chúng với dữ liệu và thao tác.
@@ -53,7 +54,7 @@ Link: https://quy-di-cho.chi-tieu-hop-thu.workers.dev
 App riêng cho một nhóm dùng chung quỹ: ai góp, ai đi chợ, quỹ còn bao nhiêu. Không cần tài khoản, ai có link mời thì vào được.
 Trang và dữ liệu nằm trên một dịch vụ Cloudflare riêng, không chung dữ liệu với Sổ chi tiêu.
 
-- `quy/app/fund.js` là quy tắc và đồng bộ, `quy/app/app.js` là màn hình, `quy/src/worker.js` là dịch vụ. `core.js` và font lấy từ `app/` lúc build.
+- `quy/app/fund.js` là quy tắc và đồng bộ, `quy/app/app.js` là màn hình, `quy/src/worker.js` là dịch vụ. Giao diện (`style.css`, thành `look.css`), `core.js`, `budget.js`, `update.js` và font lấy từ `app/` lúc build, nên sửa một chỗ là cả hai app cùng đổi. `quy/app/style.css` chỉ có phần riêng của quỹ.
 - Mất mạng thì khoản mới nằm chờ trên máy rồi tự gửi. Hai người sửa cùng một khoản thì giữ bản tới trước và báo cho người kia.
 - Link mời chứa khóa của quỹ. Dịch vụ chỉ giữ mã băm của khóa, nên mất link là không mở lại được trên máy khác.
 - Đưa bản mới lên: `npm run deploy:quy`.

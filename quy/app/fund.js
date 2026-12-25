@@ -47,6 +47,11 @@ export const fundName = state => rows(state).find(e => e.kind === 'ten')?.note ?
 const money = state => rows(state).filter(e => isMoney(e) && !e.gone);
 const total = (list, kind) => list.reduce((n, e) => n + (e.kind === kind ? e.amount : 0), 0);
 export const balance = state => { const list = money(state); return total(list, 'gop') - total(list, 'chi'); };
+// The money of this month is what was left at its start plus what came in; part is how much of it is left, in percent.
+export function purse(state, today) {
+  const left = balance(state), of = left + total(money(state).filter(e => e.date.startsWith(today.slice(0, 7))), 'chi');
+  return { left, of, part: of > 0 ? Math.max(0, Math.round(left / of * 100)) : 0 };
+}
 export function monthView(state, month) {
   const list = money(state).filter(e => e.date.startsWith(month)).sort((a, b) => b.date.localeCompare(a.date) || byTime(b, a)), days = new Map();
   for (const e of list) days.set(e.date, [...(days.get(e.date) ?? []), e]);
