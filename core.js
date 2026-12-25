@@ -9,7 +9,7 @@ export const CATEGORIES = [
   { id: 'choi', name: 'Giải trí', icon: '🎬' },
   { id: 'khac', name: 'Khác', icon: '📦' },
 ];
-export const emptyState = () => ({ v: 1, expenses: [], categories: CATEGORIES.map(c => ({ ...c })), budget: 0, backupAt: 0, snoozeUntil: 0, payApp: '', pending: '' });
+export const emptyState = () => ({ v: 1, expenses: [], categories: CATEGORIES.map(c => ({ ...c })), budget: 0, backupAt: 0, snoozeUntil: 0, payApp: '', pending: '', autoScan: false });
 
 /* ---- money ---- */
 // An entry is what the keypad typed, in thousands of dong: "45" is 45.000đ, "45,5" is 45.500đ.
@@ -57,6 +57,12 @@ const isDay = key => typeof key === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(key) 
 
 /* ---- views ---- */
 export const categoryOf = (state, id) => state.categories.find(c => c.id === id) ?? { id, name: 'Không rõ', icon: '❔' };
+// What was chosen the last time this person or shop was paid.
+export function recall(state, payee) {
+  const last = state.expenses.filter(e => e.payee === payee && !e.ask).sort((a, b) => b.at - a.at)[0];
+  return last ? { cat: state.categories.some(k => k.id === last.cat && !k.hidden) ? last.cat : '', note: last.note } : null;
+}
+export const spareCategory = state => { const shown = state.categories.filter(k => !k.hidden); return (shown.find(k => k.id === 'khac') ?? shown[0]).id; };
 const sum = list => list.reduce((n, e) => n + e.amount, 0);
 
 export function summarize(state, month, today) {
@@ -110,7 +116,7 @@ export function readBackup(text) {
     throw new Error('Đây không phải file sao lưu của app này.');
   return {
     ...emptyState(),
-    expenses: file.expenses.map(e => ({ id: e.id, amount: e.amount, date: e.date, cat: e.cat, note: e.note, at: Number(e.at) || 0 })),
+    expenses: file.expenses.map(e => ({ id: e.id, amount: e.amount, date: e.date, cat: e.cat, note: e.note, at: Number(e.at) || 0, ...(isText(e.payee, 1) ? { payee: e.payee } : {}) })),
     categories: file.categories.map(c => ({ id: c.id, name: c.name, icon: c.icon, ...(c.hidden ? { hidden: true } : {}) })),
     budget: isMoney(file.budget) ? file.budget : 0,
   };

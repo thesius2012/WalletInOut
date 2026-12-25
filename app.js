@@ -33,7 +33,9 @@ const iphone = /iPhone|iPad|iPod/.test(agent) || (/Macintosh/.test(agent) && nav
 const insideOtherApp = /Zalo|FBAN|FBAV|Instagram|; wv\)/.test(agent);
 function notices() {
   const list = [], s = store.get(), waiting = s.expenses.find(e => e.id === s.pending);
-  if (waiting) list.push(`<p>Đã trả <b>${c.formatVnd(waiting.amount)}</b> chưa? Khoản này đã ghi vào sổ.</p><div class="row"><button class="btn link" data-do="paid">Đã trả</button><button class="btn link over" data-do="unpaid">Chưa trả, bỏ khoản này</button></div>`);
+  if (waiting) list.push(waiting.ask
+    ? `<p>Đã trả <b>${c.formatVnd(waiting.amount)}</b> cho việc gì?</p><div class="chips">${s.categories.filter(x => !x.hidden).map(x => `<button class="chip" data-do="paid-as" data-cat="${esc(x.id)}"><span aria-hidden="true">${esc(x.icon)}</span> ${esc(x.name)}</button>`).join('')}</div><div class="row"><button class="btn link over" data-do="unpaid">Chưa trả, bỏ khoản này</button></div>`
+    : `<p>Đã trả <b>${c.formatVnd(waiting.amount)}</b> chưa? Đã ghi vào ${esc(c.categoryOf(s, waiting.cat).name)}.</p><div class="row"><button class="btn link" data-do="paid">Đã trả</button><button class="btn link over" data-do="unpaid">Chưa trả, bỏ khoản này</button></div>`);
   if (store.damaged) list.push(`<p>Không đọc được dữ liệu cũ trên máy. Bản gốc vẫn được giữ lại. Nếu có file sao lưu, hãy khôi phục trong <a href="#caidat">Cài đặt</a>.</p>`);
   if (insideOtherApp) list.push(`<p><b>Mở bằng ${iphone ? 'Safari' : 'Chrome'} trước khi ghi.</b> Bạn đang xem trong một app khác, những gì ghi ở đây sẽ không có trong app sau khi cài.</p>`);
   else if (iphone && !installed) list.push(`<p><b>Cài app trước khi ghi.</b> Trong Safari, bấm Chia sẻ, chọn Thêm vào MH chính, rồi mở app từ màn hình chính. Những gì ghi ở đây sẽ không có trong app sau khi cài.</p>`);
@@ -91,10 +93,15 @@ function recordScreen() {
 }
 /* ---- trả bằng QR: the expense is written first, then the bank app opens ---- */
 const appOf = id => payApps(iphone).find(a => a.id === id);
+const payeeKey = pay => `${pay.code}:${pay.account}`;
+function appSelect() {
+  const option = a => `<option value="${a.id}" ${a.id === store.get().payApp ? 'selected' : ''}>${esc(a.name)}</option>`, apps = payApps(iphone);
+  return `<select class="field" id="pay-app" aria-label="App để trả tiền"><option value="">Chọn app</option><optgroup label="Tự điền sẵn">${apps.filter(a => a.fills).map(option).join('')}</optgroup><optgroup label="Phải dán số tài khoản">${apps.filter(a => !a.fills).map(option).join('')}</optgroup></select>`;
+}
 function payStrip() {
-  const option = a => `<option value="${a.id}" ${a.id === store.get().payApp ? 'selected' : ''}>${esc(a.name)}</option>`, apps = payApps(iphone), app = appOf(store.get().payApp);
+  const app = appOf(store.get().payApp);
   return `<div class="notice pay"><p>Trả tới <b>${esc(draft.pay.bank)}</b> ${esc(draft.pay.account)}</p><button class="btn link" data-do="no-pay">Chỉ ghi, không trả</button>
-    <label>Mở app <select class="field" id="pay-app"><option value="">Chọn app</option><optgroup label="Tự điền sẵn">${apps.filter(a => a.fills).map(option).join('')}</optgroup><optgroup label="Phải dán số tài khoản">${apps.filter(a => !a.fills).map(option).join('')}</optgroup></select></label>
+    <label>Mở app ${appSelect()}</label>
     ${app && !app.fills ? `<p class="muted">${esc(app.name)} không tự điền được. Số tài khoản sẽ được chép sẵn để bạn dán.</p>` : ''}</div>`;
 }
 let stopCamera = null, scanning = 0;
@@ -104,8 +111,10 @@ function useCode(text) {
   const code = readQr(text);
   if (!code) { scanSays('Đây không phải mã thanh toán, hoặc mã bị mờ.'); return false; }
   closeScanner();
-  draft = { ...draft, pay: code.payee && { ...code.payee, purpose: code.purpose }, entry: code.amount ? c.amountToEntry(code.amount) : draft.entry, note: draft.note || code.name.slice(0, 120) };
+  const known = code.payee && c.recall(store.get(), payeeKey(code.payee));
+  draft = { ...draft, pay: code.payee && { ...code.payee, purpose: code.purpose }, entry: code.amount ? c.amountToEntry(code.amount) : draft.entry, cat: draft.cat || known?.cat || '', note: draft.note || known?.note || code.name.slice(0, 120) };
   recordScreen(); view.scrollTop = 0;
+  if (code.payee && code.amount && appOf(store.get().payApp)?.fills) { save(); return true; }      // straight on to the transfer screen
   if (!code.payee) say('Mã này không mở được app ngân hàng. Bạn trả như thường lệ, app chỉ ghi khoản chi.');
   return true;
 }
@@ -132,11 +141,11 @@ function openBank(app, pay, amount) {
 function save() {
   const amount = c.entryToAmount(draft.entry), pay = draft.pay, app = pay && appOf(store.get().payApp);
   if (!amount) return say('Nhập số tiền trước. Gõ 45 là 45.000đ.');
-  if (!draft.cat) return say('Chọn danh mục trước khi lưu.');
+  if (!draft.cat && !pay) return say('Chọn danh mục trước khi lưu.');
   if (pay && !app) { view.scrollTop = 0; return say('Chọn app để trả tiền trước.'); }
-  const editing = draft.id, day = draft.date ?? today(), fields = { amount, cat: draft.cat, note: draft.note.trim(), date: day };
-  const item = { id: editing ?? crypto.randomUUID(), at: Date.now(), ...fields };
-  if (!commit(s => ({ ...s, expenses: editing ? s.expenses.map(e => e.id === editing ? { ...e, ...fields } : e) : [...s.expenses, item], ...(pay ? { pending: item.id } : {}) }))) return;
+  const editing = draft.id, day = draft.date ?? today(), fields = { amount, cat: draft.cat || c.spareCategory(store.get()), note: draft.note.trim(), date: day };
+  const item = { id: editing ?? crypto.randomUUID(), at: Date.now(), ...fields, ...(pay ? { payee: payeeKey(pay) } : {}), ...(draft.cat ? {} : { ask: true }) };
+  if (!commit(s => ({ ...s, expenses: editing ? s.expenses.map(e => e.id === editing ? { ...e, ...fields, ask: undefined } : e) : [...s.expenses, item], ...(pay ? { pending: item.id } : {}) }))) return;
   if (editing) { draft = blank(); go('lichsu'); return say('Đã lưu thay đổi.'); }
   draft = { ...blank(), date: draft.date };              // the day stays, for writing down several past expenses
   recordScreen();
@@ -221,6 +230,9 @@ function settingsScreen() {
   view.innerHTML = `<div class="stack"><h1>Cài đặt</h1>
     <section class="block"><h2>Ngân sách mỗi tháng</h2><p class="muted">${s.budget ? `Đang đặt ${c.formatVnd(s.budget)}.` : 'Chưa đặt. Có ngân sách thì app cho biết còn tiêu được bao nhiêu mỗi ngày.'}</p>
       <div><button class="btn" data-do="budget">${s.budget ? 'Đổi ngân sách' : 'Đặt ngân sách'}</button></div></section>
+    <section class="block"><h2>Quét QR</h2><p class="muted">Quét mã có sẵn số tiền thì app mở thẳng màn hình chuyển khoản. Chỉ các app trong nhóm "Tự điền sẵn" làm được như vậy.</p>
+      <label class="block"><span>App để trả tiền</span>${appSelect()}</label>
+      <label class="check"><input type="checkbox" id="auto-scan" ${s.autoScan ? 'checked' : ''}> Mở app là quét luôn</label></section>
     <section class="block"><h2>Danh mục</h2><div class="list">${s.categories.map(x => `<button class="item" data-do="category" data-id="${esc(x.id)}"><i aria-hidden="true">${esc(x.icon)}</i><span>${esc(x.name)}</span><span class="muted">${x.hidden ? 'Đang ẩn' : 'Sửa'}</span></button>`).join('')}</div>
       <div><button class="btn" data-do="category" data-id="">Thêm danh mục</button></div></section>
     <section class="block"><h2>Sao lưu</h2><p class="muted">Dữ liệu chỉ nằm trên máy này. Mất máy, xóa app hoặc xóa dữ liệu trình duyệt là mất hết. Hãy cất file sao lưu vào Zalo, Drive hoặc iCloud.</p>
@@ -249,7 +261,7 @@ function categorySheet(id) {
   const old = store.get().categories.find(x => x.id === id);
   openSheet(old ? 'Sửa danh mục' : 'Thêm danh mục', `<label>Tên<input class="field" name="name" maxlength="20" required autocomplete="off" value="${esc(old?.name ?? '')}"></label>
     <label>Biểu tượng, chọn từ bàn phím emoji<input class="field" name="icon" maxlength="12" autocomplete="off" value="${esc(old?.icon ?? '')}" placeholder="☕"></label>
-    ${old ? `<label style="display:flex;gap:10px;align-items:center;min-height:44px;font-size:1rem"><input type="checkbox" name="hidden" style="width:22px;height:22px" ${old.hidden ? 'checked' : ''}> Ẩn khỏi màn hình Ghi</label>` : ''}`, f => {
+    ${old ? `<label class="check"><input type="checkbox" name="hidden" ${old.hidden ? 'checked' : ''}> Ẩn khỏi màn hình Ghi</label>` : ''}`, f => {
     const name = f.get('name').trim(), hidden = f.get('hidden') === 'on';
     const icon = [...new Intl.Segmenter('vi').segment(f.get('icon').trim())][0]?.segment ?? '🏷️';
     if (!name) { say('Nhập tên danh mục.'); return false; }
@@ -299,6 +311,10 @@ const actions = {
   toast: () => { const run = toastAction; toastAction = null; toast.className = ''; run?.(); },
   save, delete: remove, backup, scan: openScanner, 'scan-close': closeScanner, 'scan-picture': () => $('#picture').click(),
   'no-pay': () => { draft.pay = null; recordScreen(); },
+  'paid-as': el => {
+    const { pending, expenses } = store.get(), item = expenses.find(e => e.id === pending), cat = el.dataset.cat;
+    if (commit(s => ({ ...s, pending: '', expenses: s.expenses.map(e => e.id === pending ? { ...e, cat, ask: undefined } : e) }))) { render(); say(`Đã lưu ${c.formatVnd(item.amount)}, ${c.categoryOf(store.get(), cat).name}`); }
+  },
   paid: () => { if (commit(s => ({ ...s, pending: '' }))) render(); },
   unpaid: () => { if (commit(s => ({ ...s, pending: '', expenses: s.expenses.filter(e => e.id !== s.pending) }))) { render(); say('Đã bỏ khoản chưa trả.'); } },
   budget: budgetSheet,
@@ -334,7 +350,8 @@ view.addEventListener('input', e => {
   if (e.target.id === 'find') { filter.text = e.target.value; historyList(); }
 });
 view.addEventListener('change', e => {
-  if (e.target.id === 'pay-app') { const payApp = e.target.value; if (commit(s => ({ ...s, payApp }))) recordScreen(); }
+  if (e.target.id === 'pay-app') { const payApp = e.target.value; if (commit(s => ({ ...s, payApp }))) render(); }
+  if (e.target.id === 'auto-scan') { const autoScan = e.target.checked; if (!commit(s => ({ ...s, autoScan }))) render(); }
   if (e.target.id === 'only') { filter.cat = e.target.value; historyList(); }
   if (e.target.matches('.day input')) {
     const day = e.target.value;
@@ -369,6 +386,9 @@ document.addEventListener('visibilitychange', () => {
 });
 
 try { store = createStore(localStorage); } catch { /* storage is blocked */ }
-if (store) render();
+if (store) {
+  render();
+  if (store.get().autoScan && here() === 'ghi' && !store.get().expenses.some(e => e.id === store.get().pending)) openScanner();
+}
 else view.innerHTML = '<div class="empty"><p>Trình duyệt đang chặn việc lưu dữ liệu nên app không chạy được. Hãy tắt chế độ ẩn danh hoặc cho phép trang này lưu dữ liệu, rồi mở lại.</p></div>';
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
