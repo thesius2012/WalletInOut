@@ -2,6 +2,7 @@
 // The two halves do not need each other and run side by side; the first one switches its own server off to test without a network.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { chromium } from 'playwright-core';
 import { build } from '../tools/build.mjs';
@@ -161,7 +162,21 @@ await step('the guide opens from Settings, fits a small phone, and leads back', 
   const w = await open({ viewport: { width: 390, height: 4300 } }); await w.goto(url2 + 'huong-dan.html'); await w.evaluate(() => document.fonts.ready); await shot(w, '40-guide-light'); await w.context().close();
 });
 };
-await Promise.all([oneExpense(), designMonth(), calendar(), apart(), apart2()]);
+const updates = async () => {
+await step('a new version comes by itself, but never over something half typed', async () => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'chi-tieu-e2e-')), at = 'http://localhost:5192/', site = await serve(folder, 5192), old = build(folder);
+  const publish = v => { for (const [f, a, b] of [['style.css', /$/, `\n:root { --release: ${v}; }`], ['sw.js', /chitieu-\w+/, 'chitieu-' + v]]) fs.writeFileSync(path.join(folder, f), fs.readFileSync(path.join(folder, f), 'utf8').replace(a, b)); };
+  const q = await open({}, null, at), wake = () => q.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))), release = () => q.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--release').trim());
+  const cached = v => q.waitForFunction(async v => (await caches.keys()).join() === 'chitieu-' + v, v), reads = v => q.waitForFunction(v => getComputedStyle(document.documentElement).getPropertyValue('--release').trim() === v, v);
+  await q.evaluate(() => { window.first = true; return navigator.serviceWorker.ready; }); await cached(old); await q.waitForTimeout(2000); assert.equal(await q.evaluate(() => window.first), true, 'the first install must not reload');
+  await to(q, 'caidat'); await q.locator('#auto-scan').check(); await to(q, 'them'); await type(q, ['4', '5']); publish('two'); await wake(); await cached('two'); await q.waitForTimeout(2000);
+  assert.equal(await text(q, '.sum'), '45 đ'); assert.equal(await release(), ''); await type(q, ['000']); await cat(q, 'Ăn uống'); await save(q); await toast(q, 'Đã ghi 45.000 đ'); await q.waitForTimeout(2000); assert.equal(await release(), '', 'it reloaded while the expense could still be undone');
+  await q.clock.fastForward(8000); await reads('two'); await toast(q, 'App đã lên bản mới'); assert.equal(await text(q, '.big'), '45.000 đ'); assert.equal(await q.locator('#scanner').evaluate(d => d.open), false);
+  publish('three'); await q.locator('nav a', { hasText: 'Giao dịch' }).tap(); await wake(); await reads('three'); await is(q, 'h1', 'Giao dịch'); assert.equal((await book(q)).expenses.length, 1);
+  await q.context().close(); site.close(); site.closeAllConnections(); fs.rmSync(folder, { recursive: true });
+});
+};
+await Promise.all([updates(), oneExpense(), designMonth(), calendar(), apart(), apart2()]);
 await browser.close(); for (const x of [server, other]) { x.close(); x.closeAllConnections(); }
 assert.deepEqual(errors, [], 'no errors in the console');
 console.log('all done');

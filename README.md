@@ -22,6 +22,7 @@ App ghi chi tiêu hằng ngày cho điện thoại. Cài từ trình duyệt, ch
 - **Quét QR**: mã có sẵn số tiền thì app ghi khoản chi rồi mở thẳng màn hình chuyển khoản, quỹ chọn sau. Lần
   sau trả cùng người đó thì app tự lấy quỹ cũ. MB, BIDV, VietinBank, ACB, OCB được điền sẵn; app khác thì số tài khoản được chép sẵn.
   Trong Cài đặt có thể đánh dấu các ngân hàng mình xài để ô chọn app chỉ hiện những app đó.
+- App tự lên bản mới khi có mạng, đợi lúc không có gì đang gõ dở mới đổi.
 - Mỗi tháng sao lưu một lần (app sẽ nhắc) và cất file ở nơi khác máy.
 
 ## Cho người sửa code

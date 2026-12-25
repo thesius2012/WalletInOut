@@ -507,9 +507,29 @@ document.addEventListener('visibilitychange', () => {
 try { store = createStore(localStorage); } catch { /* storage is blocked */ }
 if (store) {
   arrive();
-  if (store.get().autoScan && where().name === 'tong-quan' && !store.get().expenses.some(e => e.id === store.get().pending || e.ask)) { go('them'); openScanner(); }
+  let updated = false;
+  try { updated = !!sessionStorage.getItem('updated'); sessionStorage.removeItem('updated'); } catch { /* only the message is lost */ }
+  if (updated) say('App đã lên bản mới.');
+  else if (store.get().autoScan && where().name === 'tong-quan' && !store.get().expenses.some(e => e.id === store.get().pending || e.ask)) { go('them'); openScanner(); }
   fetchInbox();
   addEventListener('online', fetchInbox);
 }
 else view.innerHTML = '<div class="empty"><p>Trình duyệt đang chặn việc lưu dữ liệu nên app không chạy được. Hãy tắt chế độ ẩn danh hoặc cho phép trang này lưu dữ liệu, rồi mở lại.</p></div>';
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+
+/* ---- a new version: fetched in the background, shown as soon as nothing can get lost ---- */
+if ('serviceWorker' in navigator) {
+  const sw = navigator.serviceWorker;
+  let running = !!sw.controller, waiting = 0;            // no controller yet: this is the first install, not an update
+  const idle = () => ['tong-quan', 'giao-dich', 'bao-cao', 'quy', 'lich'].includes(where().name) && !document.hidden && !sheet.open && !scanner.open && !fetching && !(toastAction && toast.classList.contains('show')) && !document.activeElement?.matches('input, select');
+  if (store) sw.addEventListener('controllerchange', () => {
+    if (!running) { running = true; return; }
+    waiting ||= setInterval(() => {
+      if (!idle()) return;
+      clearInterval(waiting);
+      try { sessionStorage.setItem('updated', '1'); } catch { /* only the message is lost */ }
+      location.reload();
+    }, 1000);
+  });
+  // An iPhone keeps the app open for days, so it also looks each time the app comes back.
+  sw.register('sw.js').then(reg => document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); })).catch(() => {});
+}
