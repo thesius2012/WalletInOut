@@ -25,6 +25,7 @@ App ghi chi tiêu hằng ngày cho điện thoại. Cài từ trình duyệt, ch
 npm install        # chỉ cần cho test giao diện
 npm start          # http://localhost:5180
 npm test           # quy tắc, lưu trữ, bản offline
+npm run e2e:inbox  # hộp thư chạy trên máy này, cùng với app
 npm run e2e:pay    # quét mã bằng camera giả, trang ngân hàng giả
 npm run e2e        # dùng thử app trong Edge, ảnh nằm trong shots/
 node tools/publish.mjs https://thesius2012@github.com/thesius2012/WalletInOut.git

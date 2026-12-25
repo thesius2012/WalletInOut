@@ -175,3 +175,25 @@ test('a backup keeps who was paid', () => {
   assert.equal(c.readBackup(c.makeBackup(state([{ ...exp('a', 1, '2026-12-01'), payee: 'vcb:1' }]))).expenses[0].payee, 'vcb:1');
   assert.ok(!('payee' in c.readBackup(c.makeBackup(state([exp('a', 1, '2026-12-01')]))).expenses[0]));
 });
+test('payments from the inbox become expenses, on the day they were made', () => {
+  const at = new Date(2026, 11, 24, 23, 50).getTime(), { state: s, added } = c.takeItems(c.emptyState(), [{ id: 7, amount: 45000, place: 'Phở Hòa', at }]);
+  assert.equal(added, 1);
+  assert.deepEqual(s.expenses, [{ id: 'in-7', amount: 45000, date: '2026-12-24', at, note: 'Phở Hòa', cat: 'khac', payee: 'momo:pho hoa', from: 'momo', ask: true }]);
+});
+test('a known shop needs no question', () => {
+  const st = state([{ ...exp('a', 1, '2026-12-01', 'an', 'phở sáng'), payee: 'momo:pho hoa' }]);
+  const e = c.takeItems(st, [{ id: 8, amount: 5, place: 'PHỞ HÒA', at: 1 }]).state.expenses[1];
+  assert.deepEqual([e.cat, e.note, 'ask' in e], ['an', 'phở sáng', false]);
+});
+test('a payment without a shop name is asked about every time', () => {
+  const one = c.takeItems(c.emptyState(), [{ id: 1, amount: 5, place: '', at: 1 }]).state;
+  assert.ok(!('payee' in one.expenses[0]) && one.expenses[0].ask);
+});
+test('the same payment never comes in twice, also after it was thrown out', () => {
+  const item = { id: 7, amount: 5, place: '', at: 1 }, one = c.takeItems(c.emptyState(), [item]).state;
+  assert.equal(c.takeItems(one, [item]).added, 0);
+  assert.equal(c.takeItems({ ...one, expenses: [] }, [item]).added, 0);
+});
+test('the inbox key never enters a backup', () => {
+  assert.doesNotMatch(c.makeBackup({ ...c.emptyState(), inboxKey: 'secret' }), /secret|inboxKey/);
+});

@@ -50,6 +50,18 @@ trả trước cho cùng tài khoản; chưa trả lời thì tính vào Khác. 
   trang này, nên test luôn dùng trang giả. Điều khoản: https://dl.vietqr.io/term
 - Đọc mã bằng jsQR (Apache 2.0) ngay trên máy.
 
+## Tự ghi từ MoMo
+
+MoMo không có link công khai để mở sẵn màn hình chuyển tiền, nên làm ngược lại: trả xong, gõ lưng iPhone, Phím tắt
+chụp màn hình, đọc chữ rồi gửi vào hộp thư (`inbox/`, Cloudflare Worker + D1). App mở lên thì lấy về.
+
+- Hộp thư chỉ giữ số tiền, nơi nhận, giờ. Phần chữ còn lại bỏ ngay, không ghi log.
+- App giữ khóa ngẫu nhiên. Tên hộp là mã băm của khóa, nên link trong Phím tắt chỉ gửi vào được, không đọc ra được.
+- App ghi vào sổ xong mới báo hộp thư xóa. Số thứ tự đã nhận được nhớ lại, nên không ghi hai lần.
+- Khóa không nằm trong file sao lưu. Đổi máy thì bật lại và lấy link mới.
+- Cách đọc màn hình (`inbox/src/receipt.js`) mới dựa trên mẫu tự đặt, cần chỉnh theo màn hình MoMo thật.
+- `INBOX` trong `app/inbox.js` để trống thì tính năng này ẩn.
+
 ## Chưa làm
 
 Thu nhập, nhiều ví, khoản định kỳ, chụp hóa đơn, đồng bộ, dùng chung.

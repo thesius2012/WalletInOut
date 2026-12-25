@@ -1,6 +1,6 @@
 // Offline copy of the app. tools/build.mjs writes the version; a new version replaces the whole copy at once.
 const CACHE = 'chitieu-__VERSION__';
-const FILES = ['./', 'index.html', 'style.css', 'app.js', 'core.js', 'store.js', 'pay.js', 'banks.js', 'scan.js', 'jsqr.js', 'xong.html', 'manifest.webmanifest',
+const FILES = ['./', 'index.html', 'style.css', 'app.js', 'core.js', 'store.js', 'pay.js', 'banks.js', 'scan.js', 'jsqr.js', 'inbox.js', 'xong.html', 'manifest.webmanifest',
   'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable.png',
   'fonts/bricolage.woff2', 'fonts/bricolage-vi.woff2', 'fonts/bvp-400.woff2', 'fonts/bvp-400-vi.woff2', 'fonts/bvp-600.woff2', 'fonts/bvp-600-vi.woff2'];
 

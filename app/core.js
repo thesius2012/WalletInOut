@@ -9,7 +9,7 @@ export const CATEGORIES = [
   { id: 'choi', name: 'Giải trí', icon: '🎬' },
   { id: 'khac', name: 'Khác', icon: '📦' },
 ];
-export const emptyState = () => ({ v: 1, expenses: [], categories: CATEGORIES.map(c => ({ ...c })), budget: 0, backupAt: 0, snoozeUntil: 0, payApp: '', pending: '', autoScan: false });
+export const emptyState = () => ({ v: 1, expenses: [], categories: CATEGORIES.map(c => ({ ...c })), budget: 0, backupAt: 0, snoozeUntil: 0, payApp: '', pending: '', autoScan: false, inboxKey: '', seen: [] });
 
 /* ---- money ---- */
 // An entry is what the keypad typed, in thousands of dong: "45" is 45.000đ, "45,5" is 45.500đ.
@@ -61,6 +61,14 @@ export const categoryOf = (state, id) => state.categories.find(c => c.id === id)
 export function recall(state, payee) {
   const last = state.expenses.filter(e => e.payee === payee && !e.ask).sort((a, b) => b.at - a.at)[0];
   return last ? { cat: state.categories.some(k => k.id === last.cat && !k.hidden) ? last.cat : '', note: last.note } : null;
+}
+// Payments the shortcut sent. "seen" remembers the numbers, so one that was thrown out does not come back.
+export function takeItems(state, items) {
+  const fresh = items.filter(x => !state.seen.includes(x.id) && x.amount > 0), expenses = fresh.map(({ id, amount, place, at }) => {
+    const payee = place && 'momo:' + plain(place), known = payee ? recall(state, payee) : null;
+    return { id: 'in-' + id, amount, date: dayKey(new Date(at)), at, note: known?.note || place, cat: known?.cat || spareCategory(state), ...(payee ? { payee } : {}), from: 'momo', ...(known?.cat ? {} : { ask: true }) };
+  });
+  return { added: fresh.length, state: { ...state, expenses: [...state.expenses, ...expenses], seen: [...state.seen, ...fresh.map(x => x.id)].slice(-400) } };
 }
 export const spareCategory = state => { const shown = state.categories.filter(k => !k.hidden); return (shown.find(k => k.id === 'khac') ?? shown[0]).id; };
 const sum = list => list.reduce((n, e) => n + e.amount, 0);

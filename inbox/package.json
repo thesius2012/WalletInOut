@@ -1,0 +1,12 @@
+{
+  "name": "chi-tieu-hop-thu",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --local --port 8788",
+    "deploy": "wrangler d1 migrations apply chi-tieu --remote && wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.172.1"
+  }
+}

@@ -62,7 +62,7 @@ await step('the next scan goes straight to the bank and knows the category', asy
   assert.deepEqual(await saved(p), [['an', 'riêng tư', false], ['an', 'riêng tư', false]]); await p.reload(); assert.equal(await p.locator('[data-do=paid]').count(), 0);
 });
 await step('"not paid" takes the expense out', async () => {
-  await scan(p); await bank(p); await p.goto(url); assert.equal(await spent(p), '135.000đ'); await p.locator('[data-do=unpaid]').tap(); await toast(p, 'Đã bỏ khoản chưa trả'); assert.equal(await spent(p), '90.000đ');
+  await scan(p); await bank(p); await p.goto(url); assert.equal(await spent(p), '135.000đ'); await p.locator('[data-do=unpaid]').tap(); await toast(p, 'Đã bỏ khoản này'); assert.equal(await spent(p), '90.000đ');
 });
 await step('a bank that fills in nothing waits for a tap and gets the account number copied', async () => {
   await p.locator('nav a', { hasText: 'Cài đặt' }).tap(); await p.locator('#pay-app').selectOption('vcb'); await p.locator('nav a', { hasText: 'Ghi' }).tap();

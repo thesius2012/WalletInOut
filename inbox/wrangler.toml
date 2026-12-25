@@ -1,0 +1,15 @@
+name = "chi-tieu-hop-thu"
+main = "src/worker.js"
+compatibility_date = "2026-06-01"
+workers_dev = true
+send_metrics = false
+
+# No logs: what the shortcut sends is read once and dropped.
+[observability]
+enabled = false
+
+[[d1_databases]]
+binding = "DB"
+database_name = "chi-tieu"
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
