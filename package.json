@@ -9,6 +9,8 @@
     "e2e": "node test/e2e.mjs",
     "e2e:pay": "node test/e2e-pay.mjs",
     "e2e:inbox": "node test/e2e-inbox.mjs",
+    "e2e:quy": "node test/e2e-quy.mjs",
+    "deploy:quy": "node quy/build.mjs && cd quy && node ../inbox/node_modules/wrangler/bin/wrangler.js d1 migrations apply quy-di-cho --remote && node ../inbox/node_modules/wrangler/bin/wrangler.js deploy",
     "e2e:security": "node test/e2e-security.mjs",
     "start": "node tools/serve.mjs",
     "build": "node tools/build.mjs"

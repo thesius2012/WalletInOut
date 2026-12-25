@@ -1,0 +1,26 @@
+name = "quy-di-cho"
+main = "src/worker.js"
+compatibility_date = "2026-06-01"
+workers_dev = true
+preview_urls = false
+send_metrics = false
+
+[assets]
+directory = "dist"
+binding = "ASSETS"
+
+# No logs: the address of a page holds the key of a fund.
+[observability]
+enabled = false
+
+# New funds for one internet address.
+[[ratelimits]]
+name = "NEW_FUND"
+namespace_id = "1002"
+simple = { limit = 5, period = 60 }
+
+[[d1_databases]]
+binding = "DB"
+database_name = "quy-di-cho"
+database_id = "a5e51173-9d4d-4d7c-b3ed-e82e38da5f23"
+migrations_dir = "migrations"

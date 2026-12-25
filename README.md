@@ -27,6 +27,7 @@ npm start          # http://localhost:5180
 npm test           # quy tắc, lưu trữ, bản offline
 npm run e2e:security  # tấn công thử một bản chạy trên máy này, HOLE là có lỗ hổng
 npm run e2e:inbox  # hộp thư chạy trên máy này, cùng với app
+npm run e2e:quy    # quỹ đi chợ: 3 điện thoại dùng chung một quỹ
 npm run e2e:pay    # quét mã bằng camera giả, trang ngân hàng giả
 npm run e2e        # dùng thử app trong Edge, ảnh nằm trong shots/
 node tools/publish.mjs https://thesius2012@github.com/thesius2012/WalletInOut.git
@@ -36,3 +37,15 @@ node tools/publish.mjs https://thesius2012@github.com/thesius2012/WalletInOut.gi
 `app/core.js` là quy tắc, `app/store.js` là lưu trữ, `app/app.js` là màn hình.
 Thêm file vào `app/` thì thêm vào danh sách trong `app/sw.js` (test sẽ nhắc).
 Thiết kế: [docs/2026-12-25-chi-tieu-design.md](docs/2026-12-25-chi-tieu-design.md).
+
+## Quỹ đi chợ (`quy/`)
+
+Link: https://quy-di-cho.chi-tieu-hop-thu.workers.dev
+
+App riêng cho một nhóm dùng chung quỹ: ai góp, ai đi chợ, quỹ còn bao nhiêu. Không cần tài khoản, ai có link mời thì vào được.
+Trang và dữ liệu nằm trên một dịch vụ Cloudflare riêng, không chung dữ liệu với Sổ chi tiêu.
+
+- `quy/app/fund.js` là quy tắc và đồng bộ, `quy/app/app.js` là màn hình, `quy/src/worker.js` là dịch vụ. `core.js` và font lấy từ `app/` lúc build.
+- Mất mạng thì khoản mới nằm chờ trên máy rồi tự gửi. Hai người sửa cùng một khoản thì giữ bản tới trước và báo cho người kia.
+- Link mời chứa khóa của quỹ. Dịch vụ chỉ giữ mã băm của khóa, nên mất link là không mở lại được trên máy khác.
+- Đưa bản mới lên: `npm run deploy:quy`.

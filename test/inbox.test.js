@@ -3,23 +3,12 @@ import test, { afterEach, beforeEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import worker from '../inbox/src/worker.js';
 import * as app from '../app/inbox.js';
 import { emptyState, takeItems } from '../app/core.js';
+import { d1 } from './d1.js';
 
 const DAY = 86400000, START = Date.UTC(2026, 11, 25, 5), tables = path.join(import.meta.dirname, '..', 'inbox', 'migrations');
-function d1() {
-  const db = new DatabaseSync(':memory:');
-  for (const f of fs.readdirSync(tables).sort()) db.exec(fs.readFileSync(path.join(tables, f), 'utf8'));
-  const ask = (sql, given = [], values = /\?1/.test(sql) ? [Object.fromEntries(given.map((v, i) => ['?' + (i + 1), v]))] : given) => ({
-    bind: (...v) => { assert.ok(!v.includes(undefined), 'D1 refuses undefined'); return ask(sql, v); },
-    first: async () => db.prepare(sql).get(...values) ?? null,
-    all: async () => ({ results: db.prepare(sql).all(...values).map(r => ({ ...r })) }),
-    run: async () => ({ meta: { changes: Number(db.prepare(sql).run(...values).changes) } }),
-  });
-  return { prepare: sql => ask(sql), batch: async list => { const out = []; for (const x of list) out.push(await x.run()); return out; } };
-}
 let env, key, link;
 const call = (route, opt) => worker.fetch(new Request(new URL(route, app.INBOX), { duplex: 'half', ...opt }), env);
 const mine = (method, route = '/box', body, k = key) => call(route, { method, body, headers: { authorization: 'Bearer ' + k } });
@@ -31,7 +20,7 @@ const newBox = async () => { const k = app.newKey(); await app.openBox(k); retur
 beforeEach(async () => {
   mock.timers.enable({ apis: ['Date'], now: START });
   mock.method(globalThis, 'fetch', (url, opt) => worker.fetch(new Request(url, opt), env));
-  env = { DB: d1(), NEW_BOX: { limit: async () => ({ success: true }) } };
+  env = { DB: d1(tables), NEW_BOX: { limit: async () => ({ success: true }) } };
   [key, link] = await newBox();
 });
 afterEach(() => { mock.timers.reset(); mock.restoreAll(); });
