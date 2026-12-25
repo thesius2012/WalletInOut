@@ -47,3 +47,8 @@ export function payApps(iphone) {
   const all = PAY_APPS.map(([id, name, ios, android]) => ({ id, name, fills: Boolean(iphone ? ios : android) }));
   return [...all.filter(a => a.fills), { id: 'momo', name: 'MoMo', fills: false }, ...all.filter(a => !a.fills)];
 }
+export function shownApps(all, mine) {                   // the banks this person uses; none chosen means all
+  const some = all.filter(a => mine?.includes(a.id));
+  return some.length ? some : all;
+}
+export const chooseApps = (myApps, payApp) => ({ myApps, payApp: !myApps.length || myApps.includes(payApp) ? payApp : myApps.length === 1 ? myApps[0] : '' });

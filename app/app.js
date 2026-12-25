@@ -5,7 +5,7 @@ import * as v from './views.js';
 import { createStore, KEY } from './store.js';
 import { INBOX, closeBox, markDone, newKey, openBox, sendAddress, waitingItems } from './inbox.js';
 import { fundLink, readInvite } from './fund-link.js';
-import { payApps, payLink, readQr } from './pay.js';
+import { chooseApps, payApps, payLink, readQr, shownApps } from './pay.js';
 
 const $ = (q, root = document) => root.querySelector(q);
 const { esc } = v, { money } = b;
@@ -84,8 +84,17 @@ function recordScreen() {
 const appOf = id => payApps(iphone).find(a => a.id === id);
 const payeeKey = pay => `${pay.code}:${pay.account}`;
 function appSelect() {
-  const option = a => `<option value="${a.id}" ${a.id === store.get().payApp ? 'selected' : ''}>${esc(a.name)}</option>`, apps = payApps(iphone);
-  return `<select class="field" id="pay-app" aria-label="App để trả tiền"><option value="">Chọn app</option><optgroup label="Tự điền sẵn">${apps.filter(a => a.fills).map(option).join('')}</optgroup><optgroup label="Phải dán số tài khoản">${apps.filter(a => !a.fills).map(option).join('')}</optgroup></select>`;
+  const option = a => `<option value="${a.id}" ${a.id === store.get().payApp ? 'selected' : ''}>${esc(a.name)}</option>`, apps = shownApps(payApps(iphone), store.get().myApps);
+  const group = (label, list) => list.length ? `<optgroup label="${label}">${list.map(option).join('')}</optgroup>` : '';
+  return `<select class="field" id="pay-app" aria-label="App để trả tiền"><option value="">Chọn app</option>${group('Tự điền sẵn', apps.filter(a => a.fills))}${group('Phải dán số tài khoản', apps.filter(a => !a.fills))}<option value="edit">Sửa danh sách này…</option></select>`;
+}
+function banksSheet() {
+  const all = payApps(iphone), mine = store.get().myApps, group = (label, list) => `<fieldset><legend>${label}</legend>${list.map(a => `<label class="check"><input type="checkbox" name="app" value="${a.id}" ${mine.includes(a.id) ? 'checked' : ''}> ${esc(a.name)}</label>`).join('')}</fieldset>`;
+  openSheet('Ngân hàng bạn xài', `<p class="muted">Ô chọn app chỉ hiện những app được đánh dấu. Không đánh dấu app nào thì hiện hết.</p><div class="pick">${group('Tự điền sẵn', all.filter(a => a.fills))}${group('Phải dán số tài khoản', all.filter(a => !a.fills))}</div>`, f => {
+    const chosen = f.getAll('app');
+    if (!commit(s => ({ ...s, ...chooseApps(chosen, s.payApp) }))) return false;
+    render(); say(chosen.length ? `Đã lưu ${chosen.length} app.` : 'Đang hiện tất cả các app.');
+  });
 }
 function payStrip() {
   const app = appOf(store.get().payApp);
@@ -225,6 +234,7 @@ function settingsScreen() {
   view.innerHTML = `<div class="page"><div class="head">${v.backBar('Cài đặt', '<a class="pill" href="huong-dan.html">Hướng dẫn</a>')}</div><div class="pad set">
     <section class="block"><h2>Tiền mỗi kỳ</h2><div class="list"><a class="item" href="#chia-quy"><span>Thu nhập và chia quỹ</span><span class="muted">${income ? money(income) : 'Chưa nhập'}</span></a><a class="item" href="#han-muc"><span>Hạn mức từng mục</span><span class="muted">Sửa</span></a><a class="item" href="#lich-ky"><span>Kỳ chi tiêu</span><span class="muted">${s.startDay === 1 ? 'Từ ngày 1' : `Từ ngày ${s.startDay}`}</span></a></div></section>
     <section class="block"><h2>Quét QR</h2><p class="muted">Quét mã có sẵn số tiền thì app mở thẳng màn hình chuyển khoản. Chỉ các app trong nhóm "Tự điền sẵn" làm được như vậy.</p>
+      <div class="list"><button class="item" data-do="banks"><span>Ngân hàng bạn xài</span><span class="muted">${s.myApps.length ? `${s.myApps.length} app` : 'Tất cả'}</span></button></div>
       <label class="block"><span>App để trả tiền</span>${appSelect()}</label>
       <label class="check"><input type="checkbox" id="auto-scan" ${s.autoScan ? 'checked' : ''}> Mở app là quét luôn</label></section>
     ${inboxSection(s)}
@@ -377,6 +387,7 @@ const rgb = color => '#' + color.match(/\d+/g).slice(0, 3).map(n => Number(n).to
 const actions = {
   toast: () => { const run = toastAction; toastAction = null; toast.className = ''; run?.(); },
   back, save, delete: remove, backup, scan: openScanner, 'scan-close': closeScanner, 'scan-picture': () => $('#picture').click(),
+  banks: banksSheet,
   'no-pay': () => { draft.pay = null; recordScreen(); },
   'paid-as': el => {
     const { id, cat } = el.dataset, item = store.get().expenses.find(e => e.id === id);
@@ -458,7 +469,8 @@ view.addEventListener('input', e => {
   if (e.target.id === 'limit') typeLimit(e.target);
 });
 view.addEventListener('change', e => {
-  if (e.target.id === 'pay-app') { const payApp = e.target.value; if (commit(s => ({ ...s, payApp }))) render(); }
+  if (e.target.id === 'pay-app' && e.target.value === 'edit') { render(); banksSheet(); }
+  else if (e.target.id === 'pay-app') { const payApp = e.target.value; if (commit(s => ({ ...s, payApp }))) render(); }
   if (e.target.id === 'auto-scan') { const autoScan = e.target.checked; if (!commit(s => ({ ...s, autoScan }))) render(); }
   if (e.target.matches('.day input')) {
     const day = e.target.value;

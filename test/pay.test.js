@@ -48,11 +48,22 @@ test('apps that fill in the details come first, by kind of phone', () => {
   assert.equal(iphone.find(a => a.id === 'momo').fills, false);
   assert.ok(iphone.findIndex(a => !a.fills) === iphone.filter(a => a.fills).length);
 });
+test('only the chosen banks are offered, and all of them when none is chosen', () => {
+  const all = pay.payApps(true);
+  assert.deepEqual(pay.shownApps(all, ['vcb', 'mb', 'gone']).map(a => a.id), ['mb', 'vcb']);
+  for (const none of [[], ['gone'], undefined, null]) assert.equal(pay.shownApps(all, none).length, all.length);
+});
+test('choosing banks keeps the app to pay with only when it is among them', () => {
+  assert.deepEqual(pay.chooseApps(['mb', 'vcb'], 'vcb'), { myApps: ['mb', 'vcb'], payApp: 'vcb' });
+  assert.deepEqual(pay.chooseApps(['mb', 'vcb'], 'acb'), { myApps: ['mb', 'vcb'], payApp: '' });
+  assert.deepEqual(pay.chooseApps(['mb'], ''), { myApps: ['mb'], payApp: 'mb' }, 'the only one needs no second choice');
+  assert.deepEqual(pay.chooseApps([], 'acb'), { myApps: [], payApp: 'acb' });
+});
 test('a payment that waits for an answer never enters a backup', () => {
-  const s = { ...emptyState(), pending: 'a', payApp: 'mb' };
+  const s = { ...emptyState(), pending: 'a', payApp: 'mb', myApps: ['mb'] };
   assert.equal(emptyState().pending, ''); assert.equal(emptyState().payApp, '');
-  assert.doesNotMatch(makeBackup(s), /pending|payApp/);
-  assert.equal(mergeBackup(s, emptyState()).state.payApp, 'mb');
+  assert.doesNotMatch(makeBackup(s), /pending|payApp|myApps/);
+  assert.equal(mergeBackup(s, emptyState()).state.payApp, 'mb'); assert.deepEqual(mergeBackup(s, emptyState()).state.myApps, ['mb']);
 });
 test('a code is read with spaces around it and a checksum in small letters', () => {
   const letters = Array.from({ length: 20 }, (_, i) => code({ amount: String(1000 + i) })).find(x => /[A-F]/.test(x.slice(-4)));

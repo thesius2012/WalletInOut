@@ -65,6 +65,15 @@ await step('the next scan goes straight to the bank and knows the category', asy
 await step('"not paid" takes the expense out', async () => {
   await scan(p); await bank(p); await p.goto(url); assert.equal(await spent(p), 135000); await p.locator('[data-do=unpaid]').tap(); await toast(p, 'Đã bỏ khoản này'); assert.equal(await spent(p), 90000);
 });
+await step('only the banks that are ticked are offered, and the list can be changed while paying', async () => {
+  const names = () => p.locator('#pay-app option').allTextContents(), all = async () => { await p.locator('#pay-app').waitFor(); return (await names()).length === 38; }, tick = name => p.locator('.pick .check', { hasText: name }).tap(), ok = () => p.locator('#sheet [type=submit]').tap();
+  await to(p, 'caidat'); assert.ok(await all()); await p.locator('[data-do=banks]').tap(); await tick('MB Bank'); await tick('VCB Digibank'); await shot(p, '28-banks');
+  assert.ok(await p.locator('#sheet').evaluate(d => { const r = d.getBoundingClientRect(), b = d.querySelector('[type=submit]').getBoundingClientRect(); return r.top >= 0 && b.bottom <= r.bottom && r.bottom <= innerHeight; }), 'Lưu is out of sight');
+  await ok(); await toast(p, 'Đã lưu 2 app'); assert.deepEqual(await names(), ['Chọn app', 'MB Bank', 'VCB Digibank', 'Sửa danh sách này…']); assert.equal(await p.locator('#pay-app').inputValue(), 'mb'); await shot(p, '29-banks-set');
+  await p.locator('#pay-app').selectOption('vcb'); await scan(p); await p.locator('.notice.pay').waitFor(); await p.locator('#note').fill('giữ lại'); await p.locator('#pay-app').selectOption('edit'); await tick('MB Bank'); await ok();
+  assert.deepEqual(await names(), ['Chọn app', 'VCB Digibank', 'Sửa danh sách này…']); assert.equal(await p.locator('#pay-app').inputValue(), 'vcb'); assert.equal(await p.locator('#note').inputValue(), 'giữ lại'); assert.equal(await p.locator('.sum').textContent(), '45.000 đ');
+  await p.locator('[data-do=back]').tap(); await to(p, 'caidat'); await p.reload(); assert.equal((await names()).length, 3); await p.locator('[data-do=banks]').tap(); await tick('VCB Digibank'); await ok(); assert.ok(await all());
+});
 await step('a bank that fills in nothing waits for a tap and gets the account number copied', async () => {
   await to(p, 'caidat'); await p.locator('#pay-app').selectOption('vcb');
   await scan(p); await p.locator('.notice.pay', { hasText: 'chép sẵn' }).waitFor(); assert.equal(await p.locator('.cat[aria-pressed=true]').textContent(), 'Ăn uốngđã chi 90k'); await reachable(p); await shot(p, '23-paste');
