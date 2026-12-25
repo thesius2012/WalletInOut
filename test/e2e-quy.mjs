@@ -6,11 +6,11 @@ import path from 'node:path';
 import { chromium } from 'playwright-core';
 import { build } from '../quy/build.mjs';
 
-const root = path.join(import.meta.dirname, '..'), quy = path.join(root, 'quy'), shots = path.join(root, 'shots'), given = process.argv[2], url = given ?? 'http://localhost:8789', cli = path.join(root, 'inbox', 'node_modules', 'wrangler', 'bin', 'wrangler.js'), opt = { cwd: quy, stdio: 'ignore', env: { ...process.env, CI: '1' } };
+const root = path.join(import.meta.dirname, '..'), quy = path.join(root, 'quy'), shots = path.join(root, 'shots'), given = process.argv[2], url = given ?? 'http://localhost:8790', cli = path.join(root, 'inbox', 'node_modules', 'wrangler', 'bin', 'wrangler.js'), opt = { cwd: quy, stdio: 'ignore', env: { ...process.env, CI: '1' } };
 fs.mkdirSync(shots, { recursive: true });
 if (!given) {
   build(); execFileSync(process.execPath, [cli, 'd1', 'migrations', 'apply', 'quy-di-cho', '--local'], opt);
-  const service = spawn(process.execPath, [cli, 'dev', '--local', '--port', '8789'], opt);
+  const service = spawn(process.execPath, [cli, 'dev', '--local', '--port', '8790'], opt);
   process.on('exit', () => { try { execFileSync('taskkill', ['/pid', String(service.pid), '/T', '/F'], { stdio: 'ignore' }); } catch { service.kill(); } });
 }
 for (let i = 0; ; i++) { try { await fetch(url); break; } catch { if (i > 60) throw new Error('the service does not start'); await new Promise(r => setTimeout(r, 400)); } }

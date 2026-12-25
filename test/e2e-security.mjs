@@ -64,7 +64,7 @@ async function openApp(state, { hash = '', opt = {}, before } = {}) {
   await p.goto(url + 'xong.html'); await p.evaluate(s => localStorage.setItem('chitieu:v1', s), JSON.stringify({ ...emptyState(), ...state })); await p.goto(url + hash);
   return Object.assign(p, { errors, done: () => ctx.close(), book: () => p.evaluate(() => JSON.parse(localStorage.getItem('chitieu:v1'))) });
 }
-const tab = (p, name) => p.locator('nav a', { hasText: name }).tap();
+const tab = (p, name) => p.evaluate(h => { location.hash = h; }, { 'Cài đặt': 'caidat', 'Tháng': 'bao-cao', 'Lịch sử': 'giao-dich' }[name]);
 async function until(check, ms = 5000) { for (const end = Date.now() + ms; ;) { const v = await check(); if (v || Date.now() > end) return v; await wait(100); } }
 const restore = async (p, file) => { await tab(p, 'Cài đặt'); await p.locator('#file').setInputFiles({ name: 'b.txt', mimeType: 'text/plain', buffer: Buffer.from(typeof file === 'string' ? file : JSON.stringify(file)) }); await p.locator('#toast.show').waitFor(); };
 const MARK = `"'><img src=x onerror=window.__x=1><script>window.__x=1</script>`;
@@ -142,11 +142,11 @@ await step('no text that the link accepts keeps the service busy', async () => {
 await step('markup in a shop name or a backup is shown, never run', async () => {
   await send('markup', `Thành công\n45.000đ\nCửa hàng\n${MARK}`);
   const p = await openApp({}), id = MARK + 'id';
-  await restore(p, { app: 'chi-tieu', v: 1, budget: 5e6, categories: [{ id, name: MARK, icon: MARK }], expenses: [bill(MARK, { cat: id, note: MARK, payee: MARK, date: '2026-12-24' }), bill('b', { cat: 'gone' + MARK })] }); await clean(p, 'Cài đặt');
-  await p.locator('.item', { hasText: 'onerror' }).first().tap(); await clean(p, 'the category sheet'); await p.locator('#sheet [data-do=close]').tap();
+  await restore(p, { app: 'chi-tieu', v: 1, budget: 5e6, plans: { '2026-12': { income: 5e6, save: 1e6, limits: { [id]: 40000 } } }, marks: { 25: MARK, 26: MARK, 1: MARK }, categories: [{ id, name: MARK, icon: MARK }], expenses: [bill(MARK, { cat: id, note: MARK, payee: MARK, date: '2026-12-24' }), bill('b', { cat: 'gone' + MARK })] }); await clean(p, 'Cài đặt');
+  await p.locator('.item[data-do=category]', { hasText: 'onerror' }).first().tap(); await clean(p, 'the category sheet'); await p.locator('#sheet [data-do=close]').tap();
   await p.evaluate(k => { const s = JSON.parse(localStorage.getItem('chitieu:v1')); localStorage.setItem('chitieu:v1', JSON.stringify({ ...s, inboxKey: k })); }, key.markup);
-  await p.goto(url + '#ghi'); await p.reload(); await p.locator('.notice', { hasText: 'onerror' }).waitFor(); await clean(p, 'the question about a MoMo payment');
-  await p.locator('.chip', { hasText: 'onerror' }).tap(); await clean(p, 'the message'); await tab(p, 'Tháng'); await clean(p, 'Tháng');
+  await p.goto(url); await p.reload(); await p.locator('.notice', { hasText: 'onerror' }).waitFor(); await clean(p, 'the question about a MoMo payment');
+  await p.locator('.chip', { hasText: 'onerror' }).tap(); await clean(p, 'the message'); await tab(p, 'Tháng'); await clean(p, 'Báo cáo'); for (const h of ['tong-quan', 'chia-quy', 'han-muc', 'lich', 'lich-moc', 'quy-' + encodeURIComponent(id), 'bu-' + encodeURIComponent(id)]) { await p.evaluate(x => { location.hash = x; }, h); await clean(p, h); }
   await tab(p, 'Lịch sử'); await clean(p, 'Lịch sử'); await p.locator('.item', { hasText: 'onerror' }).first().tap(); await p.locator('#note').waitFor(); await clean(p, 'the edit screen'); assert.deepEqual(p.errors, []); await p.done();
 });
 const field = (id, v) => id + String(v.length).padStart(2, '0') + v, seal = s => s + '6304' + checksum(s + '6304');
@@ -155,7 +155,7 @@ await step('a QR code cannot add markup or change where the bank link goes', asy
   assert.equal(readQr(code('1&am=9', 'A', 'B')).payee, null); assert.equal(readQr(code('123', 'A', 'B').slice(0, -1) + 'x'), null);
   const text = code('0000000000', '<img src=x onerror=window.__x=1>', 'x&ba=9@evil&url=//evil#"<b>'), fake = `export const scanCamera = async (v, found) => { setTimeout(() => found(${JSON.stringify(text)}), 50); return () => {}; };`;
   const p = await openApp({ payApp: 'mb' }, { before: ctx => ctx.route('**/scan.js', r => r.fulfill({ contentType: 'text/javascript', body: fake })) });
-  await p.locator('[data-do=scan]').tap(); await p.waitForURL('https://dl.vietqr.io/**'); const link = new URL(p.url());
+  await p.goto(url + '#them'); await p.locator('[data-do=scan]').tap(); await p.waitForURL('https://dl.vietqr.io/**'); const link = new URL(p.url());
   assert.deepEqual([...link.searchParams], [['app', 'mb'], ['am', '45000'], ['tn', 'x ba 9 evil url evil b'], ['ba', '0000000000@vcb'], ['url', url + 'xong.html']]); assert.equal(link.hash, '');
   await p.goto(url + '#lichsu'); await clean(p, 'Lịch sử after a scan'); await p.done();
 });
@@ -179,12 +179,12 @@ await step('after any accepted backup, a new expense can still be saved', async 
   await restore(p, { app: 'chi-tieu', v: 1, budget: 0, categories: [], expenses: Array.from({ length: 50 }, (_, i) => bill('f' + i, { note: 'x'.repeat(Math.floor(size / 50) - 80) })) });
   const undo = p.locator('#toast button'), took = (await p.book()).expenses.length; if (await undo.count()) await undo.tap();
   await p.evaluate(() => { location.hash = '#ghi'; }); await p.locator('.cat').first().tap(); await p.locator('#note').fill('y'.repeat(120));
-  let saved = 0; for (; saved < 5; saved++) { const n = (await p.book()).expenses.length; await p.locator('[data-key="4"]').tap(); await p.locator('.cat').first().tap(); await p.locator('#note').fill('y'.repeat(120)); await p.locator('.save').tap(); if ((await p.book()).expenses.length === n) break; }
+  let saved = 0; for (; saved < 5; saved++) { const n = (await p.book()).expenses.length; await p.evaluate(() => { location.hash = '#them'; }); await p.locator('[data-key="4"]').tap(); await p.locator('[data-key="000"]').tap(); await p.locator('.cat').first().tap(); await p.locator('#note').fill('y'.repeat(120)); await p.locator('.save').tap(); if ((await p.book()).expenses.length === n) break; }
   const says = await p.locator('#toast').textContent(); await p.done(); assert.equal(saved, 5, `a file of ${took} entries filled the storage, there is no undo, and after ${saved} new expenses the app says "${says}"`);
 });
 await step('no link to the app opens it broken', async () => {
   const bad = [];
-  for (const hash of ['#__proto__', '#constructor', '#toString', '#nothing']) { const p = await openApp({}, { hash }); await wait(150); if (!await p.locator('.record').count() || p.errors.length) bad.push(`${hash} (${p.errors[0] ?? 'empty screen'})`); await p.done(); }
+  for (const hash of ['#__proto__', '#constructor', '#toString', '#nothing', '#quy-', '#quy-__proto__', '#bu-%', '#han-muc-constructor', '#bu-an']) { const p = await openApp({}, { hash }); await wait(150); if (!await p.locator('.home').count() || p.errors.length) bad.push(`${hash} (${p.errors[0] ?? 'empty screen'})`); await p.done(); }
   assert.deepEqual(bad, [], 'broken by ' + bad.join(', '));
 });
 

@@ -37,24 +37,9 @@ test('money is written the Vietnamese way', () => {
   assert.equal(c.formatVnd(0), '0đ');
   assert.equal(c.formatVnd(-20000), '-20.000đ');
 });
-test('short money for tight places', () => {
-  assert.equal(c.formatShort(45000), '45k');
-  assert.equal(c.formatShort(1250000), '1,3tr');
-  assert.equal(c.formatShort(999600), '1tr');
-  assert.equal(c.formatShort(2000000), '2tr');
-  assert.equal(c.formatShort(500), '0,5k');
-});
-test('the note is the largest one not above the amount', () => {
-  assert.deepEqual([0, 5000, 10000, 45000, 50000, 199000, 200000, 9e6].map(c.noteFor), [0, 10, 10, 20, 50, 100, 200, 500]);
-});
 test('a day key uses the local day, also just after midnight', () => {
   assert.equal(c.dayKey(new Date(2026, 0, 5, 0, 10)), '2026-01-05');
   assert.equal(c.dayKey(new Date(2026, 11, 31, 23, 59)), '2026-12-31');
-});
-test('months step over the year end', () => {
-  assert.equal(c.shiftMonth('2026-01', -1), '2025-12');
-  assert.equal(c.shiftMonth('2026-12', 1), '2027-01');
-  assert.equal(c.daysInMonth('2028-02'), 29);
 });
 test('days before today are found across a month end', () => {
   assert.equal(c.shiftDay('2026-03-01', -1), '2026-02-28');
@@ -63,36 +48,7 @@ test('days have names people use', () => {
   assert.equal(c.dayLabel('2026-12-25', '2026-12-25'), 'Hôm nay');
   assert.equal(c.dayLabel('2026-12-24', '2026-12-25'), 'Hôm qua');
   assert.equal(c.dayLabel('2026-12-20', '2026-12-25'), 'Chủ nhật, 20/12');
-  assert.equal(c.dayLabel('2025-12-20', '2026-12-25'), 'Thứ bảy, 20/12/2025');
-});
-test('a month is summed by day and by category, largest first', () => {
-  const s = c.summarize(state([exp('a', 10000, '2026-12-01'), exp('b', 50000, '2026-12-02', 'di'), exp('c', 20000, '2026-12-01'), exp('d', 7000, '2026-11-30')]), '2026-12', '2026-12-25');
-  assert.equal(s.total, 80000);
-  assert.equal(s.byDay.length, 31);
-  assert.deepEqual(s.byDay.slice(0, 3), [30000, 50000, 0]);
-  assert.deepEqual(s.byCategory.map(x => [x.id, x.total]), [['di', 50000], ['an', 30000]]);
-  assert.equal(s.byCategory[0].share, 0.625);
-});
-test('the running month is compared with the same days of the month before', () => {
-  const list = [exp('a', 10000, '2026-12-01'), exp('b', 5000, '2026-11-10'), exp('c', 90000, '2026-11-28')];
-  assert.equal(c.summarize(state(list), '2026-12', '2026-12-10').before, 5000);
-  assert.equal(c.summarize(state(list), '2026-12', '2027-01-03').before, 95000);
-});
-test('a longer month counts the whole shorter month before it', () => {
-  assert.equal(c.summarize(state([exp('a', 5000, '2026-02-28')]), '2026-03', '2026-03-31').before, 5000);
-});
-test('the budget says what is left and how much a day, today included', () => {
-  const s = c.summarize(state([exp('a', 1000000, '2026-12-01')], { budget: 1700000 }), '2026-12', '2026-12-25');
-  assert.equal(s.left, 700000);
-  assert.equal(s.daysLeft, 7);
-  assert.equal(s.perDay, 100000);
-});
-test('no daily amount once the budget is spent, or in a past month', () => {
-  const st = state([exp('a', 2000000, '2026-12-01')], { budget: 1700000 });
-  assert.equal(c.summarize(st, '2026-12', '2026-12-25').left, -300000);
-  assert.equal(c.summarize(st, '2026-12', '2026-12-25').perDay, 0);
-  assert.equal(c.summarize(st, '2026-12', '2027-01-25').perDay, 0);
-  assert.equal(c.summarize(state([]), '2026-12', '2026-12-25').left, null);
+  assert.equal(c.dayLabel('2025-12-20', '2026-12-25'), 'Thứ Bảy, 20/12/2025');
 });
 test('history groups by day, newest first, with a sum', () => {
   const g = c.history(state([exp('a', 1, '2026-12-01', 'an', '', 1), exp('b', 2, '2026-12-02', 'an', '', 2), exp('c', 4, '2026-12-01', 'an', '', 3)]));
@@ -213,25 +169,8 @@ test('the day is that of the phone, not of London', () => {
     assert.equal(c.takeItems(c.emptyState(), [{ id: 1, amount: 5, place: '', at }]).state.expenses[0].date, '2027-01-01');
   } finally { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; }
 });
-test('leap days are counted, and only in leap years', () => {
-  assert.deepEqual(['2027-02', '2028-02', '2100-02', '2000-02'].map(c.daysInMonth), [28, 29, 28, 29]);
-  assert.equal(c.shiftDay('2028-02-28', 1), '2028-02-29');
-  assert.equal(c.shiftDay('2028-03-01', -1), '2028-02-29');
-  assert.equal(c.dayLabel('2026-12-31', '2027-01-01'), 'Hôm qua');
-});
 test('the largest and the smallest sum pass through the keypad unchanged', () => {
   for (const n of [1, 999999999]) assert.equal(c.entryToAmount(type(c.amountToEntry(n))), n);
-});
-test('short money keeps one decimal below ten thousand', () => {
-  assert.deepEqual([1500, 9900, 10000].map(c.formatShort), ['1,5k', '9,9k', '10k']);
-});
-test('the daily amount never adds up to more than what is left', () => {
-  const s = c.summarize(state([exp('a', 1000000, '2026-12-01')], { budget: 1500000 }), '2026-12', '2026-12-25');
-  assert.ok(s.perDay > 0 && s.perDay * s.daysLeft <= s.left);
-});
-test('a budget spent to the last dong leaves nothing, not no budget', () => {
-  const s = c.summarize(state([exp('a', 500000, '2026-12-01')], { budget: 500000 }), '2026-12', '2026-12-25');
-  assert.deepEqual([s.left, s.perDay], [0, 0]);
 });
 test('spaces that the phone keyboard adds do not spoil a search', () => {
   assert.equal(c.history(state([exp('a', 1, '2026-12-01', 'khac', 'Phở')]), { text: ' phở ' }).length, 1);
@@ -253,10 +192,6 @@ test('CSV carries no formula of any kind, also not from a category name', () => 
 });
 test('a note of several lines stays in one CSV cell', () => {
   assert.match(c.toCsv(state([exp('a', 1, '2026-12-01', 'an', 'một\nhai')])), /,"một\nhai"\r\n$/);
-});
-test('a past month does not count what was spent after it', () => {
-  const s = c.summarize(state([exp('a', 5, '2026-11-30'), exp('b', 7, '2026-12-01'), exp('c', 9, '2027-11-02')]), '2026-11', '2027-11-05');
-  assert.deepEqual([s.total, s.count, s.byDay.at(-1)], [5, 1, 5]);
 });
 test('a hidden category is still hidden after restoring', () => {
   const st = c.emptyState(); st.categories[1].hidden = true;

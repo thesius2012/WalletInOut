@@ -66,3 +66,15 @@ chụp màn hình, đọc chữ rồi gửi vào hộp thư (`inbox/`, Cloudflar
 ## Chưa làm
 
 Thu nhập, nhiều ví, khoản định kỳ, chụp hóa đơn, đồng bộ, dùng chung.
+
+## Giao diện chia quỹ (25/12/2026)
+
+Thay cho giao diện đầu tiên. Chỗ nào ở trên nói khác thì phần này đúng.
+
+- Danh mục cũng là quỹ. Khoản chi cũ giữ nguyên; ngân sách tháng cũ được coi là thu nhập khi chưa chia quỹ.
+- `plans['YYYY-MM'] = {income, save, limits}` có hiệu lực tới khi có bản mới hơn. Kỳ mang tên tháng mà nó bắt đầu.
+- `moves['YYYY-MM']` là tiền bù giữa các quỹ, chỉ trong kỳ đó. `marks` là mốc nhắc theo ngày. `startDay` là ngày bắt đầu kỳ; tháng ngắn hơn thì lấy ngày cuối tháng.
+- Số tiền gõ đủ, có phím `000`. Dưới 1.000 đ không nhận.
+- Khi vượt hạn mức: chỉ nhắc, hoặc hỏi lại trước khi ghi. Không bao giờ chặn hẳn.
+- Mốc nhắc chỉ hiện trong app, trước 3 ngày. App không gửi thông báo.
+- Có thêm so với bản mẫu: Quét QR, tự ghi từ MoMo, tìm ghi chú, nút Cài đặt, bản tối.

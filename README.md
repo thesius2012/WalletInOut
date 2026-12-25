@@ -14,9 +14,13 @@ App ghi chi tiêu hằng ngày cho điện thoại. Cài từ trình duyệt, ch
 
 ## Cách dùng
 
-- Số tiền tính bằng nghìn: `45` là 45.000đ, `45,5` là 45.500đ. Thẻ đổi màu theo mệnh giá tiền.
-- **Quét QR**: mã có sẵn số tiền thì app ghi khoản chi rồi mở thẳng màn hình chuyển khoản, danh mục chọn sau. Lần
-  sau trả cùng người đó thì app tự lấy danh mục cũ. MB, BIDV, VietinBank, ACB, OCB được điền sẵn; app khác thì số tài khoản được chép sẵn.
+- Bấm **+** rồi gõ đủ số tiền: `45` rồi `000` là 45.000 đ. Dưới 1.000 đ thì app hỏi lại, vì thường là quên số 0.
+- **Chia quỹ**: nhập thu nhập rồi chia cho từng quỹ, phần còn lại để dành. Cách chia giữ nguyên cho các kỳ sau đến khi đổi.
+- **Tổng quan** cho biết còn tiêu được bao nhiêu mỗi ngày. Quỹ bị vượt thì bù từ quỹ khác, chỉ tính trong kỳ này.
+- **Hạn mức**: đổi hạn mức, mức nhắc 70/80/90%, và chọn chỉ nhắc hay hỏi lại khi vượt.
+- **Lịch**: tiền chi từng ngày, ngày bắt đầu kỳ, mốc nhắc. App chỉ nhắc khi đang mở.
+- **Quét QR**: mã có sẵn số tiền thì app ghi khoản chi rồi mở thẳng màn hình chuyển khoản, quỹ chọn sau. Lần
+  sau trả cùng người đó thì app tự lấy quỹ cũ. MB, BIDV, VietinBank, ACB, OCB được điền sẵn; app khác thì số tài khoản được chép sẵn.
 - Mỗi tháng sao lưu một lần (app sẽ nhắc) và cất file ở nơi khác máy.
 
 ## Cho người sửa code
@@ -35,7 +39,8 @@ node tools/publish.mjs https://thesius2012@github.com/thesius2012/WalletInOut.gi
 
 `app/pay.js` đọc mã VietQR, `app/banks.js` là danh sách ngân hàng (làm mới bằng `node tools/update-banks.mjs`).
 `app/fund-link.js` là nút mở Quỹ đi chợ (chỉ hiện khi đã dán link mời trong Cài đặt).
-`app/core.js` là quy tắc, `app/store.js` là lưu trữ, `app/app.js` là màn hình.
+`app/core.js` là quy tắc và sao lưu, `app/budget.js` là quỹ, hạn mức, kỳ, `app/store.js` là lưu trữ.
+`app/views.js` dựng các màn hình, `app/app.js` nối chúng với dữ liệu và thao tác.
 Thêm file vào `app/` thì thêm vào danh sách trong `app/sw.js` (test sẽ nhắc).
 Thiết kế: [docs/2026-12-25-chi-tieu-design.md](docs/2026-12-25-chi-tieu-design.md).
 

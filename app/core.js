@@ -9,7 +9,7 @@ export const CATEGORIES = [
   { id: 'choi', name: 'Giải trí', icon: '🎬' },
   { id: 'khac', name: 'Khác', icon: '📦' },
 ];
-export const emptyState = () => ({ v: 1, expenses: [], categories: CATEGORIES.map(c => ({ ...c })), budget: 0, backupAt: 0, snoozeUntil: 0, payApp: '', pending: '', autoScan: false, inboxKey: '', fundKey: '', seen: [] });
+export const emptyState = () => ({ v: 1, expenses: [], categories: CATEGORIES.map(c => ({ ...c })), budget: 0, plans: {}, moves: {}, marks: {}, startDay: 1, backupAt: 0, snoozeUntil: 0, payApp: '', pending: '', autoScan: false, inboxKey: '', fundKey: '', seen: [] });
 
 /* ---- money ---- */
 // An entry is what the keypad typed, in thousands of dong: "45" is 45.000đ, "45,5" is 45.500đ.
@@ -31,13 +31,6 @@ export function amountToEntry(amount) {
 }
 export const groupDigits = n => String(n).replace(/\B(?=(\d{3})+$)/g, '.');
 export const formatVnd = n => (n < 0 ? '-' : '') + groupDigits(Math.abs(Math.round(n))) + 'đ';
-const oneDecimal = n => n.toFixed(1).replace(/\.0$/, '').replace('.', ',');
-export function formatShort(n) {
-  if (n >= 999500) return oneDecimal(n / 1e6) + 'tr';
-  return (n < 10000 ? oneDecimal(n / 1000) : Math.round(n / 1000)) + 'k';
-}
-const NOTES = [500, 200, 100, 50, 20, 10];
-export const noteFor = amount => amount > 0 ? NOTES.find(n => n * 1000 <= amount) ?? 10 : 0;
 
 /* ---- days: always local, as YYYY-MM-DD ---- */
 const two = n => String(n).padStart(2, '0');
@@ -45,8 +38,7 @@ export const dayKey = d => `${String(d.getFullYear()).padStart(4, '0')}-${two(d.
 const toDate = key => { const [y, m, d] = key.split('-').map(Number), day = new Date(2000, 0, 1); day.setFullYear(y, m - 1, d); return day; };
 export const shiftDay = (key, by) => { const d = toDate(key); d.setDate(d.getDate() + by); return dayKey(d); };
 export const shiftMonth = (month, by) => { const [y, m] = month.split('-').map(Number); return dayKey(new Date(y, m - 1 + by, 1)).slice(0, 7); };
-export const daysInMonth = month => { const [y, m] = month.split('-').map(Number); return new Date(y, m, 0).getDate(); };
-const WEEKDAYS = ['Chủ nhật', 'Thứ hai', 'Thứ ba', 'Thứ tư', 'Thứ năm', 'Thứ sáu', 'Thứ bảy'];
+const WEEKDAYS = ['Chủ nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'];
 export function dayLabel(key, today) {
   if (key === today) return 'Hôm nay';
   if (key === shiftDay(today, -1)) return 'Hôm qua';
@@ -73,24 +65,6 @@ export function takeItems(state, items) {
 export const spareCategory = state => { const shown = state.categories.filter(k => !k.hidden); return (shown.find(k => k.id === 'khac') ?? shown[0]).id; };
 const sum = list => list.reduce((n, e) => n + e.amount, 0);
 
-export function summarize(state, month, today) {
-  const running = month === today.slice(0, 7), day = Number(today.slice(8)), days = daysInMonth(month);
-  const items = state.expenses.filter(e => e.date.startsWith(month)), total = sum(items);
-  const byDay = Array(days).fill(0), cats = new Map();
-  for (const e of items) {
-    byDay[Number(e.date.slice(8)) - 1] += e.amount;
-    cats.set(e.cat, (cats.get(e.cat) ?? 0) + e.amount);
-  }
-  const last = shiftMonth(month, -1);
-  const before = sum(state.expenses.filter(e => e.date.startsWith(last) && (!running || Number(e.date.slice(8)) <= day)));
-  const left = state.budget ? state.budget - total : null, daysLeft = running ? days - day + 1 : 0;
-  return {
-    total, byDay, before, left, daysLeft, count: items.length,
-    perDay: left > 0 && daysLeft ? Math.floor(left / daysLeft) : 0,
-    byCategory: [...cats].map(([id, n]) => ({ id, total: n, share: n / total })).sort((a, b) => b.total - a.total),
-  };
-}
-
 const plain = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase().trim();
 export function history(state, { text = '', cat = '' } = {}) {
   const want = plain(text), days = new Map();
@@ -112,11 +86,15 @@ export function toCsv(state) {
   return '\ufeff' + ['Ngày,Danh mục,Số tiền,Ghi chú', ...rows].join('\r\n') + '\r\n';
 }
 
-export const makeBackup = ({ expenses, categories, budget }) => JSON.stringify({ app: 'chi-tieu', v: 1, budget, categories, expenses });
+export const makeBackup = ({ expenses, categories, budget, plans, moves, marks, startDay }) => JSON.stringify({ app: 'chi-tieu', v: 1, budget, plans, moves, marks, startDay, categories, expenses });
 const isText = (v, min = 0) => typeof v === 'string' && v.length >= min;
 const isMoney = v => Number.isSafeInteger(v) && v >= 0;
 const isExpense = e => e && isText(e.id, 1) && isMoney(e.amount) && e.amount > 0 && isDay(e.date) && isText(e.cat, 1) && isText(e.note);
 const isCategory = c => c && isText(c.id, 1) && isText(c.name, 1) && isText(c.icon);
+// Settings that make no sense are left out one by one, so they never cost the expenses.
+const kept = (o, fits, make = v => v) => Object.fromEntries((o && typeof o === 'object' && !Array.isArray(o) ? Object.entries(o) : []).filter(([k, v]) => k !== '__proto__' && fits(v, k)).map(([k, v]) => [k, make(v)]));
+const isPeriod = k => /^\d{4}-(0[1-9]|1[0-2])$/.test(k), isObject = v => !!v && typeof v === 'object';
+const filled = o => Object.fromEntries(Object.entries(o).filter(([, v]) => Object.keys(v).length));
 export function readBackup(text) {
   let file = null;
   try { file = JSON.parse(text); } catch { /* refused below */ }
@@ -125,8 +103,12 @@ export function readBackup(text) {
   return {
     ...emptyState(),
     expenses: file.expenses.map(e => ({ id: e.id, amount: e.amount, date: e.date, cat: e.cat, note: e.note, at: Number(e.at) || 0, ...(isText(e.payee, 1) ? { payee: e.payee } : {}), ...(e.ask === true ? { ask: true } : {}) })),
-    categories: file.categories.map(c => ({ id: c.id, name: c.name, icon: c.icon, ...(c.hidden ? { hidden: true } : {}) })),
+    categories: file.categories.map(c => ({ id: c.id, name: c.name, icon: c.icon, ...(c.hidden ? { hidden: true } : {}), ...([70, 80, 90].includes(c.alert) ? { alert: c.alert } : {}), ...(['remind', 'ask'].includes(c.rule) ? { rule: c.rule } : {}) })),
     budget: isMoney(file.budget) ? file.budget : 0,
+    plans: kept(file.plans, (v, k) => isPeriod(k) && isObject(v) && isMoney(v.income) && isMoney(v.save), v => ({ income: v.income, save: v.save, limits: kept(v.limits, isMoney) })),
+    moves: filled(kept(file.moves, (v, k) => isPeriod(k) && isObject(v), v => kept(v, Number.isSafeInteger))),
+    marks: kept(file.marks, (v, k) => /^([1-9]|[12]\d|3[01])$/.test(k) && isText(v) && v.trim(), v => v.slice(0, 40)),
+    startDay: Number.isInteger(file.startDay) && file.startDay >= 1 && file.startDay <= 31 ? file.startDay : 1,
   };
 }
 const union = (first, second) => [...first, ...second.filter(x => !first.some(y => y.id === x.id))];
@@ -139,6 +121,7 @@ export function mergeBackup(now, file) {
       ...now, expenses,
       categories: categories.every(k => k.hidden) ? categories.map(({ hidden, ...k }) => k) : categories,
       budget: (fresh && file.budget) || now.budget || file.budget,
+      plans: { ...file.plans, ...now.plans }, moves: { ...file.moves, ...now.moves }, marks: { ...file.marks, ...now.marks }, startDay: fresh && now.startDay === 1 ? file.startDay : now.startDay,
     },
   };
 }

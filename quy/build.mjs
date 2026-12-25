@@ -8,7 +8,7 @@ const here = import.meta.dirname, main = path.join(here, '..', 'app');
 export function build(out = path.join(here, 'dist')) {
   fs.rmSync(out, { recursive: true, force: true });
   fs.cpSync(path.join(here, 'app'), out, { recursive: true });
-  fs.cpSync(path.join(main, 'fonts'), path.join(out, 'fonts'), { recursive: true });
+  for (const f of ['bvp-400', 'bvp-400-vi', 'bvp-600', 'bvp-600-vi'].map(n => n + '.woff2').concat('OFL-BeVietnamPro.txt')) fs.copyFileSync(path.join(main, 'fonts', f), path.join(out, 'fonts', f));
   fs.copyFileSync(path.join(main, 'core.js'), path.join(out, 'core.js'));
   const hash = createHash('sha256'), sw = path.join(out, 'sw.js');
   for (const f of fs.readdirSync(out, { recursive: true, withFileTypes: true }).filter(e => e.isFile()).map(e => path.join(e.parentPath, e.name)).sort()) hash.update(path.relative(out, f)).update(fs.readFileSync(f));

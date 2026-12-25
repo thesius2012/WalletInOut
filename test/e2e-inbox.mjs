@@ -22,7 +22,7 @@ const server = await serve(dist, 5183), browser = await chromium.launch({ channe
 const step = async (name, run) => { await run(); console.log('ok  ' + name); };
 const ctx = await browser.newContext({ viewport: { width: 390, height: 760 }, deviceScaleFactor: 2, hasTouch: true, permissions: ['clipboard-read', 'clipboard-write'] }), p = await ctx.newPage();
 p.setDefaultTimeout(8000); p.on('pageerror', e => errors.push(e.message)); p.on('console', m => m.type() === 'error' && !/ERR_INTERNET_DISCONNECTED|422/.test(m.text()) && errors.push(m.text()));
-const toast = text => p.locator('#toast.show', { hasText: text }).waitFor(), tab = name => p.locator('nav a', { hasText: name }).tap(), shot = name => p.screenshot({ path: path.join(shots, name + '.png') });
+const toast = text => p.locator('#toast.show', { hasText: text }).waitFor(), tab = name => p.evaluate(h => { location.hash = h; }, { 'Cài đặt': 'caidat', 'Ghi': 'tong-quan' }[name]), shot = name => p.screenshot({ path: path.join(shots, name + '.png') });
 const screen = (sum, shop) => `9:41\nGiao dịch thành công\n${sum}\nCửa hàng\n${shop}\nSố dư ví\n1.250.000đ`;
 const book = () => p.evaluate(() => JSON.parse(localStorage.getItem('chitieu:v1')));
 let link, key;
@@ -46,10 +46,10 @@ await step('only sum, shop and time are kept, and only for the holder of the key
   await mine('POST', other, '/box/done', { ids: JSON.parse(kept).items.map(i => i.id) }); assert.equal((await (await mine('GET')).json()).items.length, 2, 'a stranger emptied the box'); await mine('DELETE', other);
 });
 await step('the app takes them in, asks for each, and empties the box', async () => {
-  await tab('Ghi'); await p.reload(); await toast('Đã thêm 2 khoản từ MoMo'); assert.equal(await p.locator('.top .amount').textContent(), '105.000đ');
-  await p.locator('.notice', { hasText: 'MoMo: đã trả 45.000đ tới Phở Hòa' }).waitFor(); await p.waitForTimeout(3200); await shot('31-ask');
+  await tab('Ghi'); await p.reload(); await toast('Đã thêm 2 khoản từ MoMo'); assert.equal(await p.locator('.big').textContent(), '105.000 đ');
+  await p.locator('.notice', { hasText: 'MoMo: đã trả 45.000 đ tới Phở Hòa' }).waitFor(); await p.waitForTimeout(3200); await shot('31-ask');
   await p.locator('.chip', { hasText: 'Ăn uống' }).tap(); await p.locator('.notice', { hasText: 'Xăng dầu' }).waitFor(); await p.locator('[data-do=unpaid]').tap(); await toast('Đã bỏ');
-  assert.equal(await p.locator('.top .amount').textContent(), '45.000đ'); assert.deepEqual((await (await mine('GET')).json()).items, []); await p.reload(); await p.waitForTimeout(600); assert.equal((await book()).expenses.length, 1);
+  assert.equal(await p.locator('.big').textContent(), '45.000 đ'); assert.deepEqual((await (await mine('GET')).json()).items, []); await p.reload(); await p.waitForTimeout(600); assert.equal((await book()).expenses.length, 1);
 });
 await step('the same shop is filed without a question', async () => {
   await send(screen('52.000đ', 'PHỞ HÒA')); await p.reload(); await toast('Đã thêm 1 khoản'); assert.equal(await p.locator('.chip').count(), 0); assert.equal((await book()).expenses[1].cat, 'an');

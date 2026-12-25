@@ -1,23 +1,28 @@
-// The four screens. Rules live in core.js, storage in store.js.
+// Ties the screens together: what is open, what a tap does, what is written. Rules live in core.js and budget.js, screens in views.js, storage in store.js.
 import * as c from './core.js';
+import * as b from './budget.js';
+import * as v from './views.js';
 import { createStore, KEY } from './store.js';
 import { INBOX, closeBox, markDone, newKey, openBox, sendAddress, waitingItems } from './inbox.js';
 import { fundLink, readInvite } from './fund-link.js';
 import { payApps, payLink, readQr } from './pay.js';
 
 const $ = (q, root = document) => root.querySelector(q);
-const esc = s => String(s).replace(/[&<>"']/g, ch => `&#${ch.charCodeAt(0)};`);
+const { esc } = v, { money } = b;
 const view = $('#view'), toast = $('#toast'), sheet = $('#sheet');
 const today = () => c.dayKey(new Date());
 
-const blank = () => ({ id: null, entry: '', cat: '', note: '', date: null, pay: null });      // date null: today, whatever day that is by then
-let store, draft = blank(), month = today().slice(0, 7), filter = { text: '', cat: '' }, shownDays = 60, installPrompt = null;
+const blank = (more = {}) => ({ id: null, entry: '', cat: '', note: '', date: null, pay: null, old: 0, ...more });      // date null: today, whatever day that is by then
+let store, draft = blank(), filter = { text: '', cat: '' }, shownDays = 60, installPrompt = null, before = '';
+// What is open on the other screens and not written yet.
+let period = '', split = null, limits = null, source = '', cal = { month: '', day: '' }, start = null, markDay = 5;
 
 /* ---- messages ---- */
 let toastTimer, toastAction;
 function say(text, { bad = false, label = '', action = null } = {}) {
   toastAction = action;
   toast.className = 'show' + (bad ? ' bad' : '');
+  if (action) delete toast.dataset.do; else toast.dataset.do = 'toast';      // a message without a button goes away at a tap
   toast.innerHTML = `<span>${esc(text)}</span>${action ? `<button data-do="toast">${esc(label)}</button>` : ''}`;
   toast.hidePopover?.(); toast.showPopover?.();          // on top, also of an open sheet
   clearTimeout(toastTimer);
@@ -34,10 +39,10 @@ const installed = matchMedia('(display-mode: standalone)').matches || navigator.
 const iphone = /iPhone|iPad|iPod/.test(agent) || (/Macintosh/.test(agent) && navigator.maxTouchPoints > 1);
 const insideOtherApp = /Zalo|FBAN|FBAV|Instagram|; wv\)/.test(agent);
 function notices() {
-  const list = [], s = store.get(), asked = s.expenses.filter(e => e.ask).sort((a, b) => a.at - b.at), waiting = s.expenses.find(e => e.id === s.pending) ?? asked[0], id = waiting && esc(waiting.id);
+  const list = [], s = store.get(), asked = s.expenses.filter(e => e.ask).sort((x, y) => x.at - y.at), waiting = s.expenses.find(e => e.id === s.pending) ?? asked[0], id = waiting && esc(waiting.id);
   if (waiting) list.push(waiting.ask
-    ? `<p>${waiting.from ? 'MoMo: đã' : 'Đã'} trả <b>${c.formatVnd(waiting.amount)}</b>${waiting.from && waiting.note ? ` tới ${esc(waiting.note)}` : ''} cho việc gì?${asked.length > 1 ? ` <span class="muted">Còn ${asked.length} khoản cần chọn.</span>` : ''}</p><div class="chips">${s.categories.filter(x => !x.hidden).map(x => `<button class="chip" data-do="paid-as" data-id="${id}" data-cat="${esc(x.id)}"><span aria-hidden="true">${esc(x.icon)}</span> ${esc(x.name)}</button>`).join('')}</div><div class="row"><button class="btn link over" data-do="unpaid" data-id="${id}">${waiting.from ? 'Không phải khoản chi, bỏ' : 'Chưa trả, bỏ khoản này'}</button></div>`
-    : `<p>Đã trả <b>${c.formatVnd(waiting.amount)}</b> chưa? Đã ghi vào ${esc(c.categoryOf(s, waiting.cat).name)}.</p><div class="row"><button class="btn link" data-do="paid">Đã trả</button><button class="btn link over" data-do="unpaid" data-id="${id}">Chưa trả, bỏ khoản này</button></div>`);
+    ? `<p>${waiting.from ? 'MoMo: đã' : 'Đã'} trả <b>${money(waiting.amount)}</b>${waiting.from && waiting.note ? ` tới ${esc(waiting.note)}` : ''}. Lấy từ quỹ nào?${asked.length > 1 ? ` <span class="muted">Còn ${asked.length} khoản cần chọn.</span>` : ''}</p><div class="chips">${s.categories.filter(x => !x.hidden).map(x => `<button class="chip" data-do="paid-as" data-id="${id}" data-cat="${esc(x.id)}">${esc(x.name)}</button>`).join('')}</div><div class="row"><button class="btn link low" data-do="unpaid" data-id="${id}">${waiting.from ? 'Không phải khoản chi, bỏ' : 'Chưa trả, bỏ khoản này'}</button></div>`
+    : `<p>Đã trả <b>${money(waiting.amount)}</b> chưa? Đã ghi vào quỹ ${esc(c.categoryOf(s, waiting.cat).name)}.</p><div class="row"><button class="btn link" data-do="paid">Đã trả</button><button class="btn link low" data-do="unpaid" data-id="${id}">Chưa trả, bỏ khoản này</button></div>`);
   if (store.damaged) list.push(`<p>Không đọc được dữ liệu cũ trên máy. Bản gốc vẫn được giữ lại. Nếu có file sao lưu, hãy khôi phục trong <a href="#caidat">Cài đặt</a>.</p>`);
   if (insideOtherApp) list.push(`<p><b>Mở bằng ${iphone ? 'Safari' : 'Chrome'} trước khi ghi.</b> Bạn đang xem trong một app khác, những gì ghi ở đây sẽ không có trong app sau khi cài.</p>`);
   else if (iphone && !installed) list.push(`<p><b>Cài app trước khi ghi.</b> Trong Safari, bấm Chia sẻ, chọn Thêm vào MH chính, rồi mở app từ màn hình chính. Những gì ghi ở đây sẽ không có trong app sau khi cài.</p>`);
@@ -46,52 +51,34 @@ function notices() {
   return list.slice(0, 1).map(html => `<div class="notice">${html}</div>`).join('');       // one at a time, most important first
 }
 
-/* ---- Ghi ---- */
-// Line pattern in the manner of a printed note: one wave, turned around the window.
-const pattern = (() => {
-  const ring = turn => Array.from({ length: 121 }, (_, i) => {
-    const a = i / 120 * 2 * Math.PI, r = 62 + 20 * Math.sin(8 * a + turn);
-    return `${i ? 'L' : 'M'}${(304 + r * Math.cos(a)).toFixed(1)} ${(65 + r * Math.sin(a)).toFixed(1)}`;
-  }).join('') + 'Z';
-  const wave = turn => Array.from({ length: 61 }, (_, i) => `${i ? 'L' : 'M'}${i * 6} ${(65 + 46 * Math.sin(i / 9 + turn) * Math.cos(i / 23)).toFixed(1)}`).join('');
-  return `<svg viewBox="0 0 360 130" preserveAspectRatio="xMaxYMid slice" aria-hidden="true"><path d="${[0, .8, 1.6, 2.4, 3.2, 4, 4.8, 5.6].map(ring).join('')}${[0, .3, .6, .9, 1.2, 1.5].map(wave).join('')}"/></svg>`;
-})();
-
-function sumHtml() {
-  const amount = c.entryToAmount(draft.entry), full = c.formatVnd(amount), [whole, part] = draft.entry.split(',');
-  const typed = draft.entry ? c.groupDigits(whole) + (part === undefined ? '' : '.' + part) : '';
-  const all = part === undefined ? full : `${c.groupDigits(whole)}.${part.padEnd(3, '0')}đ`;
-  return { amount, length: all.length, html: `${typed}<span class="rest">${draft.entry ? all.slice(typed.length) : '0đ'}</span>` };
+/* ---- Thêm khoản chi ---- */
+const showDay = day => day.split('-').reverse().join('/');
+const amountOf = () => Number(draft.entry), dayOf = () => draft.date ?? today();
+const tooSmall = () => amountOf() > 0 && amountOf() < 1000 && amountOf() !== draft.old;      // nothing costs less than 1.000 đ: the zeros are missing
+function paintSum() {                                    // changes in place, so quick typing never loses a tap
+  const s = store.get(), amount = amountOf(), line = $('.effect'), name = c.categoryOf(s, draft.cat).name;
+  $('.sum').textContent = money(amount); $('.sum').classList.toggle('long', amount >= 1e8);
+  const f = draft.cat ? b.after(s, { id: draft.id, cat: draft.cat, amount, date: dayOf() }) : null;
+  line.className = 'effect ' + (f?.state ?? '');
+  line.textContent = tooSmall() ? `Bấm 000 để thành ${money(amount * 1000)}` : !f ? (amount ? 'Chọn quỹ để ghi' : 'Nhập số tiền') : !f.limit ? `Quỹ ${name} chưa đặt hạn mức` : f.left < 0 ? `Quỹ ${name} sẽ vượt ${money(-f.left)}` : `Quỹ ${name} sẽ còn ${money(f.left)}${f.state === 'near' ? ', sắp chạm' : ''}`;
+  for (const x of view.querySelectorAll('.cat')) x.setAttribute('aria-pressed', x.dataset.cat === draft.cat);
+  $('.save').classList.toggle('off', !amount || tooSmall()); $('.save').classList.toggle('main', !!amount && !tooSmall());
 }
-function paintBill() {                                   // changes in place, so quick typing never loses a tap
-  const { amount, length, html } = sumHtml(), sum = $('.sum');
-  $('.record').dataset.bill = c.noteFor(amount);
-  sum.innerHTML = html;
-  sum.className = 'sum' + (length > 10 ? ' longer' : length > 8 ? ' long' : '');
-  $('.window').textContent = draft.cat ? c.categoryOf(store.get(), draft.cat).icon : '';
-  for (const b of view.querySelectorAll('.cat')) b.setAttribute('aria-pressed', b.dataset.cat === draft.cat);
-}
-function paintDay() {
-  const day = draft.date ?? today();
-  $('.day').classList.toggle('past', day !== today());
-  $('.day span').textContent = c.dayLabel(day, today());
+function paintFunds() {
+  const s = store.get(), funds = new Map(b.fundsOf(s, b.periodOf(dayOf(), s.startDay)).map(f => [f.id, f]));
+  $('#funds').innerHTML = s.categories.filter(x => !x.hidden || x.id === draft.cat).map(x => { const f = funds.get(x.id); return `<button class="cat" data-cat="${esc(x.id)}">${esc(x.name)}<small>${!f?.limit ? (f?.spent ? 'đã chi ' + b.brief(f.spent) : 'chưa có hạn mức') : f.left < 0 ? 'vượt ' + money(-f.left) : 'còn ' + money(f.left)}</small></button>`; }).join('');
+  $('.day .field').textContent = showDay(dayOf()); paintSum();
 }
 function recordScreen() {
-  const s = store.get(), spent = s.expenses.reduce((n, e) => n + (e.date === today() ? e.amount : 0), 0);
-  const cats = s.categories.filter(x => !x.hidden || x.id === draft.cat);
   const key = (k, label = k) => `<button data-key="${k}">${label}</button>`;
-  view.innerHTML = `<div class="record">
-    ${draft.id ? '' : draft.pay ? payStrip() : notices()}
-    <div class="top">${draft.id ? '<h1>Sửa khoản chi</h1>' : `<p>Hôm nay đã chi <b class="amount">${c.formatVnd(spent)}</b></p>`}
-      <label class="day"><span></span><input type="date" aria-label="Ngày chi" max="${today()}" value="${draft.date ?? today()}"></label></div>
-    <div class="bill">${pattern}<output class="sum" aria-label="Số tiền"></output><div class="window" aria-hidden="true"></div></div>
-    <div class="cats" role="group" aria-label="Danh mục">${cats.map(x => `<button class="cat" data-cat="${esc(x.id)}"><i aria-hidden="true">${esc(x.icon)}</i>${esc(x.name)}</button>`).join('')}</div>
-    <div class="note-row"><input class="field" id="note" maxlength="120" placeholder="Ghi chú" aria-label="Ghi chú" autocomplete="off" enterkeyhint="done" value="${esc(draft.note)}">${draft.id || draft.pay ? '' : '<button class="btn" data-do="scan"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M8 8h3v3H8zM13 13h3v3h-3zM13 8h3M8 13v3"/></svg>Quét QR</button>'}</div>
-    ${draft.id ? '<div class="actions"><button class="btn link" data-do="cancel">Không sửa nữa</button><button class="btn link over" data-do="delete">Xóa khoản này</button></div>' : ''}
-    <div class="keys">${key(1)}${key(2)}${key(3)}<button data-key="back" aria-label="Xóa một số"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5h11v14H9l-6-7zM12 9.5l5 5M17 9.5l-5 5"/></svg></button>
-      ${key(4)}${key(5)}${key(6)}<button class="save" data-do="save">${draft.pay ? 'Lưu<br>và trả' : 'Lưu'}</button>${key(7)}${key(8)}${key(9)}${key(',')}<button class="zero" data-key="0">0</button></div>
-  </div>`;
-  paintBill(); paintDay();
+  view.innerHTML = `<div class="record${draft.pay ? ' paying' : ''}"><div class="top"><div class="bar"><h1>${draft.id ? 'Sửa khoản chi' : 'Thêm khoản chi'}</h1>${draft.id ? '<button class="pill soft low" data-do="delete">Xóa</button>' : draft.pay ? '' : `<button class="pill soft" data-do="scan">${v.icon('scan')}Quét QR</button>`}<button class="round" data-do="back" aria-label="Đóng">${v.icon('close')}</button></div></div>
+    ${draft.pay ? payStrip() : ''}
+    <div class="sum-box" aria-live="polite"><output class="sum" aria-label="Số tiền"></output><p class="effect"></p></div>
+    <div class="cats"><h2>Lấy từ quỹ</h2><div class="tabs" id="funds" role="group" aria-label="Lấy từ quỹ"></div></div>
+    <div class="note-row"><label><span>Ghi chú</span><input class="field" id="note" maxlength="120" placeholder="Ví dụ: Ăn trưa" aria-label="Ghi chú" autocomplete="off" enterkeyhint="done" value="${esc(draft.note)}"></label><label class="day"><span>Ngày</span><span class="field"></span><input type="date" aria-label="Ngày chi" max="${today()}" value="${dayOf()}"></label></div>
+    <div class="keys">${[1, 2, 3, 4, 5, 6, 7, 8, 9, '000', 0].map(k => key(k)).join('')}<button data-key="back" aria-label="Xóa một số">${v.icon('del')}</button></div>
+    <div class="foot"><button class="btn save" data-do="save">${draft.id ? 'Lưu thay đổi' : draft.pay ? 'Ghi và trả tiền' : 'Ghi khoản chi'}</button></div></div>`;
+  paintFunds();
 }
 /* ---- trả bằng QR: the expense is written first, then the bank app opens ---- */
 const appOf = id => payApps(iphone).find(a => a.id === id);
@@ -114,8 +101,8 @@ function useCode(text) {
   if (!code) { scanSays('Đây không phải mã thanh toán, hoặc mã bị mờ.'); return false; }
   closeScanner();
   const known = code.payee && c.recall(store.get(), payeeKey(code.payee));
-  draft = { ...draft, pay: code.payee && { ...code.payee, purpose: code.purpose }, entry: code.amount ? c.amountToEntry(code.amount) : draft.entry, cat: draft.cat || known?.cat || '', note: draft.note || known?.note || code.name.slice(0, 120) };
-  recordScreen(); view.scrollTop = 0;
+  draft = { ...draft, pay: code.payee && { ...code.payee, purpose: code.purpose }, entry: code.amount ? String(code.amount) : draft.entry, cat: draft.cat || known?.cat || '', note: draft.note || known?.note || code.name.slice(0, 120) };
+  recordScreen();
   if (code.payee && code.amount && appOf(store.get().payApp)?.fills) { save(); return true; }      // straight on to the transfer screen
   if (!code.payee) say('Mã này không mở được app ngân hàng. Bạn trả như thường lệ, app chỉ ghi khoản chi.');
   return true;
@@ -140,149 +127,141 @@ function openBank(app, pay, amount) {
   location.href = payLink(app.id, pay, amount, pay.purpose, new URL('xong.html', location.href.split('#')[0]).href);
 }
 
-function save() {
-  const amount = c.entryToAmount(draft.entry), pay = draft.pay, app = pay && appOf(store.get().payApp);
-  if (!amount) return say('Nhập số tiền trước. Gõ 45 là 45.000đ.');
-  if (!draft.cat && !pay) return say('Chọn danh mục trước khi lưu.');
-  if (pay && !app) { view.scrollTop = 0; return say('Chọn app để trả tiền trước.'); }
-  const editing = draft.id, day = draft.date ?? today(), fields = { amount, cat: draft.cat || c.spareCategory(store.get()), note: draft.note.trim(), date: day };
+
+function save(sure = false) {
+  const amount = amountOf(), pay = draft.pay, app = pay && appOf(store.get().payApp), s = store.get();
+  if (!amount) return say('Nhập số tiền trước.');
+  if (tooSmall()) return say(`${money(amount)} thì nhỏ quá. Bấm 000 để thành ${money(amount * 1000)}.`);
+  if (!draft.cat && !pay) return say('Chọn quỹ trước khi ghi.');
+  if (pay && !app) return say('Chọn app để trả tiền trước.');
+  const editing = draft.id, day = dayOf(), fields = { amount, cat: draft.cat || c.spareCategory(s), note: draft.note.trim(), date: day }, f = b.after(s, { id: editing, ...fields });
+  if (draft.cat && f.state === 'over' && sure !== true && s.categories.find(x => x.id === draft.cat)?.rule === 'ask')
+    return openSheet('Vượt hạn mức', `<p>Ghi khoản này thì quỹ ${esc(c.categoryOf(s, draft.cat).name)} vượt <b>${money(-f.left)}</b>.</p>`, () => { save(true); }, 'Vẫn ghi', 'Xem lại');
   const item = { id: editing ?? crypto.randomUUID(), at: Date.now(), ...fields, ...(pay ? { payee: payeeKey(pay) } : {}), ...(draft.cat ? {} : { ask: true }) };
-  if (!commit(s => ({ ...s, expenses: editing ? s.expenses.map(e => e.id === editing ? { ...e, ...fields, ask: undefined } : e) : [...s.expenses, item], ...(pay ? { pending: item.id } : {}) }))) return;
-  if (editing) { draft = blank(); go('lichsu'); return say('Đã lưu thay đổi.'); }
-  draft = { ...blank(), date: draft.date };              // the day stays, for writing down several past expenses
-  recordScreen();
+  if (!commit(x => ({ ...x, expenses: editing ? x.expenses.map(e => e.id === editing ? { ...e, ...fields, ask: undefined } : e) : [...x.expenses, item], ...(pay ? { pending: item.id } : {}) }))) return;
+  if (editing) { back(); return say('Đã lưu thay đổi.'); }
   navigator.storage?.persist?.().catch(() => {});
+  go('tong-quan');
   if (pay) return openBank(app, pay, amount);
-  const when = day === today() ? '' : `, ${c.dayLabel(day, today()).toLowerCase()}`;
-  say(`Đã lưu ${c.formatVnd(amount)}, ${c.categoryOf(store.get(), item.cat).name}${when}`, { label: 'Hoàn tác', action: () => {
-    if (commit(s => ({ ...s, expenses: s.expenses.filter(e => e.id !== item.id) }))) { render(); say('Đã bỏ khoản vừa lưu.'); }
+  const when = day === today() ? '' : `, ${c.dayLabel(day, today()).toLowerCase()}`, name = c.categoryOf(store.get(), item.cat).name;
+  say(`Đã ghi ${money(amount)}, ${name}${when}${f.state === 'over' ? `. Quỹ vượt ${money(-f.left)}` : f.state === 'near' ? '. Quỹ sắp chạm hạn mức' : ''}`, { label: 'Hoàn tác', action: () => {
+    if (commit(x => ({ ...x, expenses: x.expenses.filter(e => e.id !== item.id) }))) { render(); say('Đã bỏ khoản vừa ghi.'); }
   } });
 }
 function remove() {
   const item = store.get().expenses.find(e => e.id === draft.id);
   if (!commit(s => ({ ...s, expenses: s.expenses.filter(e => e.id !== draft.id) }))) return;
-  draft = blank(); go('lichsu');
-  if (item) say(`Đã xóa ${c.formatVnd(item.amount)}`, { label: 'Hoàn tác', action: () => {
+  back();
+  if (item) say(`Đã xóa ${money(item.amount)}`, { label: 'Hoàn tác', action: () => {
     if (commit(s => ({ ...s, expenses: [...s.expenses, item] }))) { render(); say('Đã khôi phục khoản chi.'); }
   } });
 }
 
-/* ---- Tháng ---- */
-const monthName = m => `Tháng ${Number(m.slice(5))}` + (m.slice(0, 4) === today().slice(0, 4) ? '' : `/${m.slice(0, 4)}`);
-const niceTop = n => { const step = 10 ** Math.floor(Math.log10(n)); return [1, 2, 4, 5, 10].find(k => k * step >= n) * step; };
-function monthScreen() {
-  const s = store.get(), now = today(), running = month === now.slice(0, 7), m = c.summarize(s, month, now);
-  const gap = m.total - m.before, lastName = monthName(c.shiftMonth(month, -1)).toLowerCase();
-  const compare = !m.before ? '' : `${gap === 0 ? 'Bằng' : `${gap > 0 ? 'Nhiều hơn' : 'Ít hơn'} ${c.formatVnd(Math.abs(gap))} so với`} ${running ? 'cùng kỳ ' : ''}${lastName}`;
-  const budget = m.left === null ? (running ? '<div><a class="btn link" href="#caidat">Đặt ngân sách tháng</a></div>' : '') : `<div class="block">
-    <div class="meter${m.left < 0 ? ' over' : ''}"><b style="width:${Math.min(100, m.total / s.budget * 100)}%"></b></div>
-    <p>${m.left < 0 ? `<b>Vượt ngân sách ${c.formatVnd(-m.left)}</b>` : `<b>Còn ${c.formatVnd(m.left)}</b>`} <span class="muted">trên ${c.formatVnd(s.budget)}</span></p>
-    ${m.perDay ? `<p class="muted">Khoảng ${c.formatVnd(Math.floor(m.perDay / 1000) * 1000)} mỗi ngày cho ${m.daysLeft} ngày còn lại, tính cả hôm nay.</p>` : ''}</div>`;
-  const top = m.count ? niceTop(Math.max(...m.byDay)) : 0;
-  view.innerHTML = `<div class="stack">
-    <div class="month"><button data-do="prev" aria-label="Tháng trước">‹</button><h1>${monthName(month)}</h1><button data-do="next" aria-label="Tháng sau" ${running ? 'disabled' : ''}>›</button></div>
-    <div><p class="muted">Đã chi</p><p class="hero">${c.formatVnd(m.total)}</p>${compare ? `<p class="muted">${compare}</p>` : ''}</div>
-    ${budget}
-    ${m.count ? `<section class="block"><h2>Theo ngày</h2><p class="muted" id="picked" aria-live="polite">Chạm vào một ngày để xem số tiền.</p>
-      <div><div class="plot" tabindex="0" role="group" aria-label="Chi theo ngày. Dùng phím mũi tên trái, phải để xem từng ngày.">
-        ${[1, .5].map(k => `<div class="line" style="bottom:${k * 100}%"><span>${c.formatShort(top * k)}</span></div>`).join('')}
-        ${m.byDay.map(n => `<b style="height:${n / top * 100}%${n ? ';min-height:2px' : ''}"></b>`).join('')}</div>
-      <div class="ticks" aria-hidden="true">${m.byDay.map((_, i) => `<span>${i === 0 || (i + 1) % 5 === 0 ? i + 1 : ''}</span>`).join('')}</div></div></section>
-    <section class="block"><h2>Theo danh mục</h2><div>${m.byCategory.map(x => { const k = c.categoryOf(s, x.id); return `<button class="share" data-do="open-cat" data-cat="${esc(x.id)}"><i aria-hidden="true">${esc(k.icon)}</i><span>${esc(k.name)} <span class="muted">${x.share < .01 ? 'dưới 1' : Math.round(x.share * 100)}%</span></span><span class="amount">${c.formatVnd(x.total)}</span><span class="meter" style="grid-column:2/-1"><b style="width:${x.total / m.byCategory[0].total * 100}%"></b></span></button>`; }).join('')}</div></section>`
-    : `<div class="empty"><p>${running ? 'Tháng này chưa có khoản chi nào.' : 'Không có khoản chi nào trong tháng này.'}</p>${running ? '<a class="btn main" href="#ghi" style="text-decoration:none">Ghi khoản đầu tiên</a>' : ''}</div>`}
-  </div>`;
-  const plot = $('.plot');
-  if (!plot) return;
-  const bars = [...plot.querySelectorAll('b')];
-  let at = -1;
-  const pick = i => {
-    at = Math.max(0, Math.min(bars.length - 1, i));
-    plot.classList.add('picked');
-    bars.forEach((b, k) => b.classList.toggle('on', k === at));
-    $('#picked').innerHTML = `${c.dayLabel(`${month}-${String(at + 1).padStart(2, '0')}`, now)}: <b>${c.formatVnd(m.byDay[at])}</b>`;
-  };
-  const point = e => { const r = plot.getBoundingClientRect(); pick(Math.floor((e.clientX - r.left) / r.width * bars.length)); };
-  plot.addEventListener('pointerdown', point);
-  plot.addEventListener('pointermove', e => { if (e.pointerType === 'mouse' || e.buttons) point(e); });
-  plot.addEventListener('keydown', e => {
-    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-    e.preventDefault(); pick(at + (e.key === 'ArrowRight' ? 1 : -1));
-  });
+/* ---- Giao dịch ---- */
+function historyList() { const { sum, html } = v.historyDays(store.get(), filter, shownDays, today()); $('#range').innerHTML = sum; $('#days').innerHTML = html; }
+function historyScreen() { view.innerHTML = v.historyScreen(store.get(), filter); historyList(); }
+
+/* ---- Chia quỹ ---- */
+function openSplit(p) {
+  const s = store.get(), { income, save: kept } = b.planOf(s, p);
+  split = { p, income, save: kept, saved: false, touched: false, limits: Object.fromEntries(s.categories.filter(x => !x.hidden).map(x => [x.id, b.limitOf(s, p, x.id)])) };
+}
+function splitScreen() { if (!split) openSplit(v.nextPlan(store.get(), today())); view.innerHTML = v.splitScreen(store.get(), split, today(), split.saved); }
+const setShare = (id, n) => { split = { ...split, saved: false, touched: true, ...(id ? { limits: { ...split.limits, [id]: n } } : { save: n }) }; render(); };
+function moneySheet(title, now, done) {
+  const digits = t => t.replace(/\D/g, '').slice(0, 9);
+  openSheet(title, `<label>Số tiền, tính bằng đồng<input class="field" name="n" inputmode="numeric" autocomplete="off" value="${now ? c.groupDigits(now) : ''}" placeholder="0"></label>`, f => done(Number(digits(f.get('n')))), 'Xong');
+  const input = $('input', sheet); input.oninput = () => { const n = Number(digits(input.value)); input.value = n ? c.groupDigits(n) : ''; }; input.select();
+}
+function saveSplit() {
+  const { p, income, save: kept, limits: parts } = split, rest = v.splitRest(store.get(), split);
+  if (!income) return actions.income();
+  if (rest) return say(rest > 0 ? `Còn ${money(rest)} chưa chia. Không biết để đâu thì cho vào Để dành.` : `Đã chia quá ${money(-rest)}. Bớt lại ở một quỹ.`);
+  if (commit(s => b.setPlan(s, p, { income, save: kept, limits: parts }))) { split = { ...split, saved: true, touched: false }; limits = null; render(); }
 }
 
-/* ---- Lịch sử ---- */
-function historyList() {
-  const s = store.get(), days = c.history(s, filter), now = today();
-  $('#days').innerHTML = days.length ? days.slice(0, shownDays).map(d => `<section class="group"><header><h2>${c.dayLabel(d.date, now)}</h2><span class="muted amount">${c.formatVnd(d.total)}</span></header>
-    <div class="list">${d.items.map(e => { const k = c.categoryOf(s, e.cat); return `<button class="item" data-do="edit" data-id="${esc(e.id)}"><i aria-hidden="true">${esc(k.icon)}</i><span>${esc(e.note || k.name)}${e.note ? `<small>${esc(k.name)}</small>` : ''}</span><span class="amount">${c.formatVnd(e.amount)}</span></button>`; }).join('')}</div></section>`).join('')
-    + (days.length > shownDays ? '<p class="empty"><button class="btn" data-do="more">Xem thêm ngày cũ hơn</button></p>' : '')
-    : `<div class="empty"><p>${s.expenses.length ? 'Không có khoản nào khớp.' : 'Chưa có khoản chi nào.'}</p>${s.expenses.length ? '<button class="btn" data-do="clear">Bỏ lọc</button>' : '<a class="btn main" href="#ghi" style="text-decoration:none">Ghi khoản đầu tiên</a>'}</div>`;
+/* ---- Hạn mức ---- */
+const thisPeriod = () => b.periodOf(today(), store.get().startDay);
+function openLimits(open = '') {
+  const s = store.get(), funds = new Map(b.fundsOf(s, thisPeriod()).map(f => [f.id, f])), stock = new Set(c.CATEGORIES.map(x => x.id));
+  const items = s.categories.filter(x => !x.hidden).map(x => ({ id: x.id, name: x.name, limit: funds.get(x.id).limit, was: funds.get(x.id).limit, spent: funds.get(x.id).spent, alert: x.alert ?? 80, rule: x.rule ?? 'remind', custom: !stock.has(x.id) }));
+  limits = { items, open: open || items.find(x => x.limit && x.spent >= x.limit * x.alert / 100)?.id || items[0]?.id, saved: false, touched: false };
 }
-function historyScreen() {
-  view.innerHTML = `<div class="stack"><h1>Lịch sử</h1>
-    <div class="filters"><input class="field" id="find" type="search" placeholder="Tìm ghi chú" aria-label="Tìm ghi chú" value="${esc(filter.text)}">
-    <select class="field" id="only" aria-label="Lọc theo danh mục"><option value="">Mọi danh mục</option>${store.get().categories.map(x => `<option value="${esc(x.id)}" ${x.id === filter.cat ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>
-    <div id="days"></div></div>`;
-  historyList();
+function limitsScreen() { if (!limits) openLimits(); view.innerHTML = v.limitsScreen(limits.items, b.planOf(store.get(), thisPeriod()), limits.open, limits.saved); }
+const touchLimits = (items, more = {}) => { limits = { ...limits, saved: false, touched: true, items, ...more }; };
+const changeLimit = more => touchLimits(limits.items.map(x => x.id === limits.open ? { ...x, ...more } : x));
+function typeLimit(input) {                              // the rest of the screen follows without touching the field that is being typed in
+  const limit = Number(input.value.replace(/\D/g, '').slice(0, 9)), tail = input.value.length - input.selectionStart; changeLimit({ limit });
+  input.value = c.groupDigits(limit); const at = Math.max(0, input.value.length - tail); input.setSelectionRange(at, at);
+  const t = v.limitTotals(limits.items, b.planOf(store.get(), thisPeriod())), save = $('[data-do=limit-save]');
+  $('#limit-total').textContent = t.total; $('#limit-note').textContent = t.note; $('#limit-note').classList.toggle('over-ink', t.over);
+  input.closest('.limit').firstElementChild.innerHTML = v.limitHead(limits.items.find(x => x.id === limits.open)); save.className = 'btn main'; save.textContent = 'Lưu hạn mức';
+}
+function saveLimits() {
+  const { items } = limits, have = new Map(items.map(x => [x.id, x]));
+  if (!items.length) return say('Phải còn ít nhất một mục.', { bad: true });
+  const done = commit(s => {
+    const known = new Set(s.categories.map(x => x.id)), used = new Set(s.expenses.map(e => e.cat));
+    const categories = s.categories.filter(x => x.hidden || have.has(x.id) || used.has(x.id)).map(x => { const y = have.get(x.id); return y ? { ...x, alert: y.alert, rule: y.rule } : { ...x, hidden: true }; });
+    for (const x of items) if (!known.has(x.id)) categories.push({ id: x.id, name: x.name, icon: '🏷️', alert: x.alert, rule: x.rule });
+    const changed = items.filter(x => x.limit !== x.was);
+    return changed.length ? b.setLimits({ ...s, categories }, thisPeriod(), Object.fromEntries(changed.map(x => [x.id, x.limit]))) : { ...s, categories };
+  });
+  if (!done) return;
+  const { open } = limits; openLimits(open); limits.saved = true; split = null; render();
+}
+
+/* ---- Lịch ---- */
+function calScreen(tab) {
+  const s = store.get();
+  if (tab === 'ky') { start ??= { day: s.startDay, side: 'from', saved: false }; view.innerHTML = v.periodScreen(s, start.day, start.side, today(), start.saved); }
+  else if (tab === 'moc') view.innerHTML = v.marksScreen(s, markDay, today());
+  else { if (!cal.month) cal = { month: today().slice(0, 7), day: today() }; view.innerHTML = v.calendarScreen(s, cal.month, cal.day, today()); }
 }
 
 /* ---- Cài đặt ---- */
 function settingsScreen() {
-  const s = store.get(), last = s.backupAt ? c.dayLabel(c.dayKey(new Date(s.backupAt)), today()).toLowerCase() : '';
-  view.innerHTML = `<div class="stack"><div class="title"><h1>Cài đặt</h1><a class="btn link" href="huong-dan.html">Hướng dẫn</a></div>
-    <section class="block"><h2>Ngân sách mỗi tháng</h2><p class="muted">${s.budget ? `Đang đặt ${c.formatVnd(s.budget)}.` : 'Chưa đặt. Có ngân sách thì app cho biết còn tiêu được bao nhiêu mỗi ngày.'}</p>
-      <div><button class="btn" data-do="budget">${s.budget ? 'Đổi ngân sách' : 'Đặt ngân sách'}</button></div></section>
+  const s = store.get(), last = s.backupAt ? c.dayLabel(c.dayKey(new Date(s.backupAt)), today()).toLowerCase() : '', { income } = b.planOf(s, thisPeriod());
+  view.innerHTML = `<div class="page"><div class="head">${v.backBar('Cài đặt', '<a class="pill" href="huong-dan.html">Hướng dẫn</a>')}</div><div class="pad set">
+    <section class="block"><h2>Tiền mỗi kỳ</h2><div class="list"><a class="item" href="#chia-quy"><span>Thu nhập và chia quỹ</span><span class="muted">${income ? money(income) : 'Chưa nhập'}</span></a><a class="item" href="#han-muc"><span>Hạn mức từng mục</span><span class="muted">Sửa</span></a><a class="item" href="#lich-ky"><span>Kỳ chi tiêu</span><span class="muted">${s.startDay === 1 ? 'Từ ngày 1' : `Từ ngày ${s.startDay}`}</span></a></div></section>
     <section class="block"><h2>Quét QR</h2><p class="muted">Quét mã có sẵn số tiền thì app mở thẳng màn hình chuyển khoản. Chỉ các app trong nhóm "Tự điền sẵn" làm được như vậy.</p>
       <label class="block"><span>App để trả tiền</span>${appSelect()}</label>
       <label class="check"><input type="checkbox" id="auto-scan" ${s.autoScan ? 'checked' : ''}> Mở app là quét luôn</label></section>
     ${inboxSection(s)}
-    <section class="block"><h2>Quỹ đi chợ chung</h2><p class="muted">${s.fundKey ? 'Bấm Quỹ ở thanh dưới để mở quỹ của nhóm. Khoản chi trong sổ này không ai trong nhóm thấy.' : 'Nhóm bạn có quỹ đi chợ thì dán link mời vào đây để có nút mở quỹ ở thanh dưới.'}</p>
+    <section class="block"><h2>Quỹ đi chợ chung</h2><p class="muted">${s.fundKey ? 'Bấm Quỹ đi chợ chung ở màn Tổng quan để mở quỹ của nhóm. Khoản chi trong sổ này không ai trong nhóm thấy.' : 'Nhóm bạn có quỹ đi chợ thì dán link mời vào đây để có nút mở quỹ ở màn Tổng quan.'}</p>
       <div><button class="btn" data-do="${s.fundKey ? 'fund-off">Bỏ nút Quỹ' : 'fund-on">Thêm nút Quỹ'}</button></div></section>
-    <section class="block"><h2>Danh mục</h2><div class="list">${s.categories.map(x => `<button class="item" data-do="category" data-id="${esc(x.id)}"><i aria-hidden="true">${esc(x.icon)}</i><span>${esc(x.name)}</span><span class="muted">${x.hidden ? 'Đang ẩn' : 'Sửa'}</span></button>`).join('')}</div>
-      <div><button class="btn" data-do="category" data-id="">Thêm danh mục</button></div></section>
+    <section class="block"><h2>Tên các quỹ</h2><div class="list">${s.categories.map(x => `<button class="item" data-do="category" data-id="${esc(x.id)}"><span>${esc(x.name)}</span><span class="muted">${x.hidden ? 'Đang ẩn' : 'Sửa'}</span></button>`).join('')}</div>
+      <div><button class="btn" data-do="category" data-id="">Thêm quỹ</button></div></section>
     <section class="block"><h2>Sao lưu</h2><p class="muted">Dữ liệu chỉ nằm trên máy này. Mất máy, xóa app hoặc xóa dữ liệu trình duyệt là mất hết. Hãy cất file sao lưu vào Zalo, Drive hoặc iCloud.</p>
       <p class="muted">${last ? `Lần sao lưu gần nhất: ${last}.` : 'Chưa sao lưu lần nào.'}</p>
       <div class="actions"><button class="btn main" data-do="backup">Sao lưu</button><button class="btn" data-do="restore">Khôi phục từ file</button></div></section>
     <section class="block"><h2>Xem bằng Excel</h2><p class="muted">Xuất toàn bộ khoản chi ra file CSV. File này chỉ để xem, không dùng để khôi phục.</p>
       <div><button class="btn" data-do="csv">Xuất CSV</button></div></section>
-    <input type="file" id="file" accept=".txt,.json,text/plain,application/json" hidden></div>`;
+    <input type="file" id="file" accept=".txt,.json,text/plain,application/json" hidden></div></div>`;
 }
-function openSheet(title, body, onSubmit) {
-  sheet.innerHTML = `<form><h1 id="sheet-title">${title}</h1>${body}<div class="actions"><button class="btn main" type="submit">Lưu</button><button class="btn" type="button" data-do="close">Không lưu</button></div></form>`;
+function openSheet(title, body, onSubmit, yes = 'Lưu', no = 'Không lưu') {
+  sheet.innerHTML = `<form><h1 id="sheet-title">${title}</h1>${body}<div class="actions"><button class="btn main" type="submit">${yes}</button><button class="btn" type="button" data-do="close">${no}</button></div></form>`;
   $('form', sheet).onsubmit = e => { e.preventDefault(); if (onSubmit(new FormData(e.target)) !== false) sheet.close(); };
   sheet.showModal();
-}
-function budgetSheet() {
-  const s = store.get(), digits = v => v.replace(/\D/g, '').slice(0, 6);
-  openSheet('Ngân sách mỗi tháng', `<label>Số tiền, tính bằng nghìn đồng<input class="field" name="k" inputmode="numeric" autocomplete="off" value="${s.budget ? Math.round(s.budget / 1000) : ''}" placeholder="5000"></label><p class="muted" id="reads"></p>`, f => {
-    const budget = Number(digits(f.get('k'))) * 1000;
-    if (!commit(x => ({ ...x, budget }))) return false;
-    render(); say(budget ? `Đã đặt ngân sách ${c.formatVnd(budget)}.` : 'Đã bỏ ngân sách.');
-  });
-  const input = $('input', sheet), tell = () => { input.value = digits(input.value); $('#reads').textContent = Number(input.value) ? `= ${c.formatVnd(input.value * 1000)}` : 'Để trống là không đặt ngân sách.'; };
-  input.oninput = tell; tell();
 }
 function fundSheet() {
   openSheet('Thêm nút Quỹ', `<label>Link mời của nhóm<input class="field" name="link" autocomplete="off" required placeholder="Dán link vào đây"></label><p class="muted">Lấy link trong app Quỹ đi chợ: Cài đặt, Chép link.</p>`, f => {
     const fundKey = readInvite(f.get('link'));
     if (!fundKey) { say('Đây không phải link mời của Quỹ đi chợ. Chép lại cả link rồi dán.', { bad: true }); return false; }
     if (!commit(s => ({ ...s, fundKey }))) return false;
-    render(); say('Đã thêm nút Quỹ ở thanh dưới.');
+    render(); say('Đã thêm nút Quỹ ở màn Tổng quan.');
   });
 }
 function categorySheet(id) {
   const old = store.get().categories.find(x => x.id === id);
-  openSheet(old ? 'Sửa danh mục' : 'Thêm danh mục', `<label>Tên<input class="field" name="name" maxlength="20" required autocomplete="off" value="${esc(old?.name ?? '')}"></label>
-    <label>Biểu tượng, chọn từ bàn phím emoji<input class="field" name="icon" maxlength="12" autocomplete="off" value="${esc(old?.icon ?? '')}" placeholder="☕"></label>
-    ${old ? `<label class="check"><input type="checkbox" name="hidden" ${old.hidden ? 'checked' : ''}> Ẩn khỏi màn hình Ghi</label>` : ''}`, f => {
+  openSheet(old ? 'Sửa quỹ' : 'Thêm quỹ', `<label>Tên<input class="field" name="name" maxlength="20" required autocomplete="off" value="${esc(old?.name ?? '')}"></label>${old ? `<label class="check"><input type="checkbox" name="hidden" ${old.hidden ? 'checked' : ''}> Ẩn quỹ này</label>` : ''}`, f => {
     const name = f.get('name').trim(), hidden = f.get('hidden') === 'on';
-    const icon = [...new Intl.Segmenter('vi').segment(f.get('icon').trim())][0]?.segment ?? '🏷️';
-    if (!name) { say('Nhập tên danh mục.'); return false; }
-    if (hidden && !store.get().categories.some(x => !x.hidden && x.id !== id)) { say('Phải còn ít nhất một danh mục hiện trên màn hình Ghi.', { bad: true }); return false; }
-    const next = { id: old?.id ?? crypto.randomUUID(), name, icon, ...(hidden ? { hidden } : {}) };
+    if (!name) { say('Nhập tên quỹ.'); return false; }
+    if (hidden && !store.get().categories.some(x => !x.hidden && x.id !== id)) { say('Phải còn ít nhất một quỹ không ẩn.', { bad: true }); return false; }
+    const { hidden: _, ...rest } = old ?? { id: crypto.randomUUID(), icon: '🏷️' }, next = { ...rest, name, ...(hidden ? { hidden } : {}) };
     if (!commit(s => ({ ...s, categories: old ? s.categories.map(x => x.id === id ? next : x) : [...s.categories, next] }))) return false;
     if (hidden && draft.cat === id) draft.cat = '';
-    render(); say(old ? 'Đã lưu danh mục.' : `Đã thêm danh mục ${name}.`);
+    render(); say(old ? 'Đã lưu quỹ.' : `Đã thêm quỹ ${name}.`);
   });
 }
 
@@ -347,107 +326,176 @@ async function restore(file) {
   render(); if (!added) return say('Mọi khoản trong file đã có sẵn trên máy.');
   const kept = new Set(before.expenses.map(e => e.id)), came = new Set(found.expenses.map(e => e.id).filter(id => !kept.has(id)));
   say(`Đã khôi phục ${added} khoản chi.`, { label: 'Hoàn tác', action: () => {
-    if (commit(s => ({ ...s, expenses: s.expenses.filter(e => !came.has(e.id)), categories: before.categories, budget: before.budget }))) { render(); say('Đã bỏ các khoản vừa khôi phục.'); }
+    if (commit(s => ({ ...s, expenses: s.expenses.filter(e => !came.has(e.id)), ...Object.fromEntries(['categories', 'budget', 'plans', 'moves', 'marks', 'startDay'].map(k => [k, before[k]])) }))) { render(); say('Đã bỏ các khoản vừa khôi phục.'); }
   } });
 }
 
 /* ---- moving around ---- */
-const screens = { ghi: recordScreen, thang: monthScreen, lichsu: historyScreen, caidat: settingsScreen };
-const here = () => Object.hasOwn(screens, location.hash.slice(1)) ? location.hash.slice(1) : 'ghi';
-const go = name => { if (here() === name) render(); else location.hash = name; };
-function render() {
-  for (const a of document.querySelectorAll('nav a')) a.hash === '#' + here() ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
-  const { fundKey } = store.get(), fund = $('#fund');
-  fund.hidden = !fundKey; if (fundKey) fund.href = fundLink(fundKey); else fund.removeAttribute('href');
-  screens[here()]();
+const screens = {
+  'tong-quan': () => { const top = view.scrollTop, { fundKey } = store.get(); view.innerHTML = v.overviewScreen(store.get(), today(), notices(), fundKey && fundLink(fundKey)); view.scrollTop = top; },
+  them: recordScreen, 'giao-dich': historyScreen, 'chia-quy': splitScreen, 'han-muc': limitsScreen, caidat: settingsScreen,
+  'bao-cao': () => { view.innerHTML = v.reportScreen(store.get(), period ||= thisPeriod(), today()); },
+  lich: () => calScreen(''), 'lich-ky': () => calScreen('ky'), 'lich-moc': () => calScreen('moc'),
+};
+const OLD = { ghi: 'them', thang: 'bao-cao', lichsu: 'giao-dich' }, MAIN = ['tong-quan', 'giao-dich', 'bao-cao'];
+// A screen, or a screen of one fund: quy-an, bu-an, han-muc-an.
+function where(hash = location.hash.slice(1)) {
+  if (Object.hasOwn(OLD, hash)) return { name: OLD[hash] };
+  if (Object.hasOwn(screens, hash)) return { name: hash };
+  const m = hash.match(/^(quy|bu|han-muc)-(.+)$/); let id = '';
+  try { id = m ? decodeURIComponent(m[2]) : ''; } catch { /* not a link of this app */ }
+  return id && store.get().categories.some(x => x.id === id) ? { name: m[1], id } : { name: 'tong-quan' };
 }
+const go = hash => { history.replaceState(null, '', '#' + hash); arrive(); };
+const back = () => { const at = where().name; go(!before || before === location.hash.slice(1) || (before === 'lich' && at.startsWith('lich')) ? 'tong-quan' : before); };
+let shown = '';
+function arrive() {                                      // a new address: forget what the last screen had open
+  const hash = location.hash.slice(1), at = where(), left = shown && where(shown);
+  if (left && left.name !== at.name) {
+    if (left.name === 'them') draft = blank();
+    if (left.name === 'han-muc' && limits?.touched) { const kept = limits; say('Hạn mức vừa sửa chưa được lưu.', { label: 'Lưu', action: () => { limits = kept; saveLimits(); limits = null; render(); say('Đã lưu hạn mức.'); } }); }
+    if (left.name === 'chia-quy' && split?.touched) say('Phần chia quỹ vừa rồi chưa được lưu.');
+    if (left.name === 'han-muc') limits = null; if (left.name === 'chia-quy') split = null; if (left.name === 'lich-ky') start = null; if (left.name === 'bao-cao') period = '';
+  }
+  if (at.name === 'han-muc' && at.id && limits?.open !== at.id) openLimits(at.id);
+  if (MAIN.includes(at.name) || at.name === 'quy' || at.name === 'caidat' || at.name === 'lich') before = hash || 'tong-quan';
+  if (at.name === 'bu') source = '';
+  shown = hash || 'tong-quan'; render(); view.scrollTop = 0;
+}
+function render() {
+  const at = where();
+  for (const a of document.querySelectorAll('nav a')) a.hash === '#' + at.name ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
+  $('nav').hidden = !MAIN.includes(at.name);
+  if (at.name === 'quy' || at.name === 'bu') {
+    const html = at.name === 'quy' ? v.fundScreen(store.get(), at.id, today()) : v.coverScreen(store.get(), at.id, today(), source)?.html;
+    if (!html) return go('tong-quan');
+    view.innerHTML = html;
+  } else screens[at.name]();
+  const head = view.querySelector('.head'); $('meta[name=theme-color]').content = rgb(getComputedStyle(head ?? document.body).backgroundColor);
+}
+const rgb = color => '#' + color.match(/\d+/g).slice(0, 3).map(n => Number(n).toString(16).padStart(2, '0')).join('');      // the bar of the phone above the app
 const actions = {
   toast: () => { const run = toastAction; toastAction = null; toast.className = ''; run?.(); },
-  save, delete: remove, backup, scan: openScanner, 'scan-close': closeScanner, 'scan-picture': () => $('#picture').click(),
+  back, save, delete: remove, backup, scan: openScanner, 'scan-close': closeScanner, 'scan-picture': () => $('#picture').click(),
   'no-pay': () => { draft.pay = null; recordScreen(); },
   'paid-as': el => {
     const { id, cat } = el.dataset, item = store.get().expenses.find(e => e.id === id);
-    if (commit(s => ({ ...s, pending: s.pending === id ? '' : s.pending, expenses: s.expenses.map(e => e.id === id ? { ...e, cat, ask: undefined } : e) }))) { render(); say(`Đã lưu ${c.formatVnd(item.amount)}, ${c.categoryOf(store.get(), cat).name}`); }
+    if (commit(s => ({ ...s, pending: s.pending === id ? '' : s.pending, expenses: s.expenses.map(e => e.id === id ? { ...e, cat, ask: undefined } : e) }))) { render(); say(`Đã ghi ${money(item.amount)}, ${c.categoryOf(store.get(), cat).name}`); }
   },
   paid: () => { if (commit(s => ({ ...s, pending: '' }))) render(); },
   unpaid: el => { const { id } = el.dataset; if (commit(s => ({ ...s, pending: s.pending === id ? '' : s.pending, expenses: s.expenses.filter(e => e.id !== id) }))) { render(); say('Đã bỏ khoản này.'); } },
   'inbox-on': inboxOn, 'inbox-off': inboxOff,
   'inbox-copy': async () => { try { await navigator.clipboard.writeText(await sendAddress(store.get().inboxKey)); say('Đã chép link. Dán vào tác vụ Lấy nội dung của URL.'); } catch { say('Không chép được link. Thử lại lần nữa.', { bad: true }); } },
-  budget: budgetSheet, 'fund-on': fundSheet,
+  'fund-on': fundSheet,
   'fund-off': () => { const { fundKey } = store.get(); if (commit(s => ({ ...s, fundKey: '' }))) { render(); say('Đã bỏ nút Quỹ. Quỹ của nhóm vẫn còn.', { label: 'Hoàn tác', action: () => { if (commit(s => ({ ...s, fundKey }))) render(); } }); } },
-  cancel: () => { draft = blank(); go('lichsu'); },
   snooze: () => { if (commit(s => ({ ...s, snoozeUntil: Date.now() + 7 * 86400000 }))) render(); },
   install: async () => { const p = installPrompt; installPrompt = null; await p?.prompt(); render(); },
-  prev: () => { month = c.shiftMonth(month, -1); render(); },
-  next: () => { month = c.shiftMonth(month, 1); render(); },
-  'open-cat': el => { filter = { text: '', cat: el.dataset.cat }; go('lichsu'); },
-  more: () => { shownDays += 60; historyList(); },
-  clear: () => { filter = { text: '', cat: '' }; render(); },
   edit: el => {
     const e = store.get().expenses.find(x => x.id === el.dataset.id);
-    if (e) { draft = { id: e.id, entry: c.amountToEntry(e.amount), cat: e.cat, note: e.note, date: e.date }; go('ghi'); }
+    if (e) { location.hash = 'them'; draft = blank({ id: e.id, entry: String(e.amount), old: e.amount, cat: e.ask ? '' : e.cat, note: e.note, date: e.date }); }
   },
+  'add-to': el => { location.hash = 'them'; draft = blank({ cat: el.dataset.cat }); },
+  // Báo cáo, Giao dịch
+  period: el => { period = c.shiftMonth(period, Number(el.dataset.by)); render(); },
+  'open-fund': el => { if (period === thisPeriod() && store.get().categories.some(x => x.id === el.dataset.id)) location.hash = 'quy-' + encodeURIComponent(el.dataset.id); else actions['open-cat']({ dataset: { cat: el.dataset.id } }); },
+  'open-cat': el => { filter = { text: '', cat: el.dataset.cat }; location.hash = 'giao-dich'; },
+  only: el => { filter.cat = el.dataset.cat; for (const x of view.querySelectorAll('.tab')) x.setAttribute('aria-pressed', x === el); historyList(); },
+  more: () => { shownDays += 60; historyList(); },
+  clear: () => { filter = { text: '', cat: '' }; render(); },
+  // Bù quỹ
+  source: el => { source = el.dataset.id; render(); },
+  cover: () => {
+    const { id } = where(), p = thisPeriod(), { from, amount } = v.coverScreen(store.get(), id, today(), source), { moves } = store.get(), name = k => c.categoryOf(store.get(), k).name;
+    if (!commit(s => b.cover(s, p, from, id, amount))) return;
+    source = ''; go('tong-quan'); say(`Đã chuyển ${money(amount)} từ ${name(from)} sang ${name(id)}`, { label: 'Hoàn tác', action: () => { if (commit(s => ({ ...s, moves }))) render(); } });
+  },
+  // Chia quỹ
+  'split-period': () => { const now = thisPeriod(); openSplit(split.p === now ? c.shiftMonth(now, 1) : now); render(); },
+  income: () => moneySheet('Thu nhập kỳ này', split.income, income => { split = { ...split, income, saved: false, touched: true }; render(); }),
+  step: el => { const { id, by } = el.dataset, n = id ? split.limits[id] : split.save, rest = v.splitRest(store.get(), split); setShare(id, by === '1' ? Math.min(999999999, n + (rest > 0 && rest < 500000 ? rest : 500000)) : Math.max(0, n - 500000)); },
+  exact: el => { const { id } = el.dataset; moneySheet(id ? esc(c.categoryOf(store.get(), id).name) : 'Để dành', id ? split.limits[id] : split.save, n => setShare(id, n)); },
+  'split-save': saveSplit,
+  // Hạn mức
+  'limit-open': el => { limits.open = limits.open === el.dataset.id ? '' : el.dataset.id; const top = view.scrollTop; render(); view.scrollTop = top; },
+  'limit-step': el => { const { limit } = limits.items.find(x => x.id === limits.open); changeLimit({ limit: Math.max(0, Math.min(999999999, limit + 100000 * Number(el.dataset.by))) }); render(); },
+  'limit-alert': el => { changeLimit({ alert: Number(el.dataset.value) }); render(); },
+  'limit-rule': el => { changeLimit({ rule: el.dataset.value }); render(); },
+  'limit-remove': () => { touchLimits(limits.items.filter(x => x.id !== limits.open), { open: '' }); render(); },
+  'limit-save': saveLimits,
+  // Lịch
+  'cal-tab': el => go('lich' + (el.dataset.tab && '-' + el.dataset.tab)),
+  'cal-month': el => { const month = c.shiftMonth(cal.month, Number(el.dataset.by)); cal = { month, day: month === today().slice(0, 7) ? today() : month + '-01' }; render(); },
+  'cal-day': el => { cal.day = el.dataset.day; render(); },
+  side: el => { start.side = el.dataset.side; render(); },
+  start: el => { const n = Number(el.dataset.day); start = { ...start, saved: false, day: start.side === 'from' ? n : n === 31 ? 1 : n + 1 }; render(); },
+  preset: el => { start = { ...start, saved: false, day: Number(el.dataset.day) }; render(); },
+  'period-save': () => { if (commit(s => b.setStart(s, start.day, today()))) { start.saved = true; period = ''; split = limits = null; render(); } },
+  'mark-day': el => { markDay = Number(el.dataset.day); render(); },
+  'mark-remove': () => { if (commit(s => ({ ...s, marks: Object.fromEntries(Object.entries(s.marks).filter(([k]) => k !== String(markDay))) }))) render(); },
   category: el => categorySheet(el.dataset.id),
   close: () => sheet.close(),
   csv: () => store.get().expenses.length ? giveFile(`chi-tieu-${today()}.csv`, c.toCsv(store.get()), 'text/csv') : say('Chưa có khoản chi nào để xuất.'),
   restore: () => $('#file').click(),
 };
-const press = key => { draft.entry = c.pressKey(draft.entry, key); paintBill(); };
+const forms = {
+  'limit-add': name => { const id = crypto.randomUUID(); touchLimits([...limits.items, { id, name, limit: 500000, was: 0, spent: 0, alert: 80, rule: 'remind', custom: true }], { open: id }); render(); $(`[data-limit="${id}"]`).scrollIntoView({ block: 'center' }); },
+  mark: name => { if (commit(s => ({ ...s, marks: { ...s.marks, [markDay]: name } }))) render(); },
+};
+const press = key => { draft.entry = b.pressDigit(draft.entry, key); paintSum(); };
 
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-do], [data-key], .cat, .day input');
   if (!el) return;
   if (el.dataset.key) press(el.dataset.key);
-  else if (el.matches('.cat')) { draft.cat = el.dataset.cat; paintBill(); }
+  else if (el.matches('.cat')) { draft.cat = el.dataset.cat; paintSum(); }
   else if (el.matches('.day input')) { try { el.showPicker(); } catch { /* the browser opens it itself */ } }
   else actions[el.dataset.do]?.(el);
 });
+view.addEventListener('submit', e => { e.preventDefault(); const name = new FormData(e.target).get('name').trim(); if (name) forms[e.target.dataset.form]?.(name); });
 view.addEventListener('input', e => {
   if (e.target.id === 'note') draft.note = e.target.value;
   if (e.target.id === 'find') { filter.text = e.target.value; historyList(); }
+  if (e.target.id === 'limit') typeLimit(e.target);
 });
 view.addEventListener('change', e => {
   if (e.target.id === 'pay-app') { const payApp = e.target.value; if (commit(s => ({ ...s, payApp }))) render(); }
   if (e.target.id === 'auto-scan') { const autoScan = e.target.checked; if (!commit(s => ({ ...s, autoScan }))) render(); }
-  if (e.target.id === 'only') { filter.cat = e.target.value; historyList(); }
   if (e.target.matches('.day input')) {
     const day = e.target.value;
-    if (day && day < '2000') { e.target.value = draft.date ?? today(); return say('Năm chưa đúng. Chọn lại ngày.'); }
+    if (day && day < '2000') { e.target.value = dayOf(); return say('Năm chưa đúng. Chọn lại ngày.'); }
     if (day > today()) say('Chưa tới ngày đó. Chọn hôm nay hoặc một ngày đã qua.');
     draft.date = !day || day >= today() ? null : day;
-    e.target.value = draft.date ?? today(); paintDay();
+    e.target.value = dayOf(); paintFunds();
   }
   if (e.target.id === 'file' && e.target.files[0]) { restore(e.target.files[0]); e.target.value = ''; }
 });
 $('#picture').addEventListener('change', e => { if (e.target.files[0]) scanFile(e.target.files[0]); e.target.value = ''; });
 scanner.addEventListener('close', closeScanner);
 document.addEventListener('keydown', e => {              // a real keyboard works too
-  if (here() !== 'ghi' || sheet.open || scanner.open || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (where().name !== 'them' || sheet.open || scanner.open || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.target.id === 'note') { if (e.key === 'Enter' && !e.isComposing) e.target.blur(); return; }
   if (e.target.matches('input, select')) return;
-  if (/^[0-9,]$/.test(e.key)) press(e.key);
+  if (/^[0-9]$/.test(e.key)) press(e.key);
   else if (e.key === 'Backspace') press('back');
   else if (e.key === 'Enter' && !e.target.closest('button, a')) save();
 });
-addEventListener('hashchange', () => {
-  if (here() !== 'ghi' && draft.id) draft = blank();     // leaving an edit drops it
-  render(); view.scrollTop = 0; view.focus({ preventScroll: true });
-});
+addEventListener('hashchange', () => { arrive(); view.focus({ preventScroll: true }); });
 addEventListener('storage', e => { if (e.key === KEY) { store.reload(); render(); } });
-addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; if (here() === 'ghi' && !draft.entry) render(); });
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; if (where().name === 'tong-quan') render(); });
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => store && render());
 let lastDay = today();
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return closeScanner();
   if (!draft.id && !draft.entry) draft.date = null;      // coming back later means today again
-  if (lastDay !== today()) { if (month === lastDay.slice(0, 7)) month = today().slice(0, 7); lastDay = today(); }
-  if (!sheet.open && document.activeElement?.id !== 'find') render();
+  if (lastDay !== today()) { lastDay = today(); period = ''; cal = { month: '', day: '' }; }
+  if (!sheet.open && !document.activeElement?.matches('input')) render();
   fetchInbox();
 });
 
 try { store = createStore(localStorage); } catch { /* storage is blocked */ }
 if (store) {
-  render();
-  if (store.get().autoScan && here() === 'ghi' && !store.get().expenses.some(e => e.id === store.get().pending || e.ask)) openScanner();
+  arrive();
+  if (store.get().autoScan && where().name === 'tong-quan' && !store.get().expenses.some(e => e.id === store.get().pending || e.ask)) { go('them'); openScanner(); }
   fetchInbox();
   addEventListener('online', fetchInbox);
 }
