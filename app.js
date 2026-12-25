@@ -1,13 +1,14 @@
 // The four screens. Rules live in core.js, storage in store.js.
 import * as c from './core.js';
 import { createStore, KEY } from './store.js';
+import { payApps, payLink, readQr } from './pay.js';
 
 const $ = (q, root = document) => root.querySelector(q);
 const esc = s => String(s).replace(/[&<>"']/g, ch => `&#${ch.charCodeAt(0)};`);
 const view = $('#view'), toast = $('#toast'), sheet = $('#sheet');
 const today = () => c.dayKey(new Date());
 
-const blank = () => ({ id: null, entry: '', cat: '', note: '', date: null });      // date null: today, whatever day that is by then
+const blank = () => ({ id: null, entry: '', cat: '', note: '', date: null, pay: null });      // date null: today, whatever day that is by then
 let store, draft = blank(), month = today().slice(0, 7), filter = { text: '', cat: '' }, shownDays = 60, installPrompt = null;
 
 /* ---- messages ---- */
@@ -31,7 +32,8 @@ const installed = matchMedia('(display-mode: standalone)').matches || navigator.
 const iphone = /iPhone|iPad|iPod/.test(agent) || (/Macintosh/.test(agent) && navigator.maxTouchPoints > 1);
 const insideOtherApp = /Zalo|FBAN|FBAV|Instagram|; wv\)/.test(agent);
 function notices() {
-  const list = [], s = store.get();
+  const list = [], s = store.get(), waiting = s.expenses.find(e => e.id === s.pending);
+  if (waiting) list.push(`<p>Đã trả <b>${c.formatVnd(waiting.amount)}</b> chưa? Khoản này đã ghi vào sổ.</p><div class="row"><button class="btn link" data-do="paid">Đã trả</button><button class="btn link over" data-do="unpaid">Chưa trả, bỏ khoản này</button></div>`);
   if (store.damaged) list.push(`<p>Không đọc được dữ liệu cũ trên máy. Bản gốc vẫn được giữ lại. Nếu có file sao lưu, hãy khôi phục trong <a href="#caidat">Cài đặt</a>.</p>`);
   if (insideOtherApp) list.push(`<p><b>Mở bằng ${iphone ? 'Safari' : 'Chrome'} trước khi ghi.</b> Bạn đang xem trong một app khác, những gì ghi ở đây sẽ không có trong app sau khi cài.</p>`);
   else if (iphone && !installed) list.push(`<p><b>Cài app trước khi ghi.</b> Trong Safari, bấm Chia sẻ, chọn Thêm vào MH chính, rồi mở app từ màn hình chính. Những gì ghi ở đây sẽ không có trong app sau khi cài.</p>`);
@@ -75,29 +77,71 @@ function recordScreen() {
   const cats = s.categories.filter(x => !x.hidden || x.id === draft.cat);
   const key = (k, label = k) => `<button data-key="${k}">${label}</button>`;
   view.innerHTML = `<div class="record">
-    ${draft.id ? '' : notices()}
+    ${draft.id ? '' : draft.pay ? payStrip() : notices()}
     <div class="top">${draft.id ? '<h1>Sửa khoản chi</h1>' : `<p>Hôm nay đã chi <b class="amount">${c.formatVnd(spent)}</b></p>`}
       <label class="day"><span></span><input type="date" aria-label="Ngày chi" max="${today()}" value="${draft.date ?? today()}"></label></div>
     <div class="bill">${pattern}<output class="sum" aria-label="Số tiền"></output><div class="window" aria-hidden="true"></div></div>
     <div class="cats" role="group" aria-label="Danh mục">${cats.map(x => `<button class="cat" data-cat="${esc(x.id)}"><i aria-hidden="true">${esc(x.icon)}</i>${esc(x.name)}</button>`).join('')}</div>
-    <input class="field" id="note" maxlength="120" placeholder="Ghi chú (không bắt buộc)" aria-label="Ghi chú" autocomplete="off" enterkeyhint="done" value="${esc(draft.note)}">
+    <div class="note-row"><input class="field" id="note" maxlength="120" placeholder="Ghi chú" aria-label="Ghi chú" autocomplete="off" enterkeyhint="done" value="${esc(draft.note)}">${draft.id || draft.pay ? '' : '<button class="btn" data-do="scan"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M8 8h3v3H8zM13 13h3v3h-3zM13 8h3M8 13v3"/></svg>Quét QR</button>'}</div>
     ${draft.id ? '<div class="actions"><button class="btn link" data-do="cancel">Không sửa nữa</button><button class="btn link over" data-do="delete">Xóa khoản này</button></div>' : ''}
     <div class="keys">${key(1)}${key(2)}${key(3)}<button data-key="back" aria-label="Xóa một số"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5h11v14H9l-6-7zM12 9.5l5 5M17 9.5l-5 5"/></svg></button>
-      ${key(4)}${key(5)}${key(6)}<button class="save" data-do="save">Lưu</button>${key(7)}${key(8)}${key(9)}${key(',')}<button class="zero" data-key="0">0</button></div>
+      ${key(4)}${key(5)}${key(6)}<button class="save" data-do="save">${draft.pay ? 'Lưu<br>và trả' : 'Lưu'}</button>${key(7)}${key(8)}${key(9)}${key(',')}<button class="zero" data-key="0">0</button></div>
   </div>`;
   paintBill(); paintDay();
 }
+/* ---- trả bằng QR: the expense is written first, then the bank app opens ---- */
+const appOf = id => payApps(iphone).find(a => a.id === id);
+function payStrip() {
+  const option = a => `<option value="${a.id}" ${a.id === store.get().payApp ? 'selected' : ''}>${esc(a.name)}</option>`, apps = payApps(iphone), app = appOf(store.get().payApp);
+  return `<div class="notice pay"><p>Trả tới <b>${esc(draft.pay.bank)}</b> ${esc(draft.pay.account)}</p><button class="btn link" data-do="no-pay">Chỉ ghi, không trả</button>
+    <label>Mở app <select class="field" id="pay-app"><option value="">Chọn app</option><optgroup label="Tự điền sẵn">${apps.filter(a => a.fills).map(option).join('')}</optgroup><optgroup label="Phải dán số tài khoản">${apps.filter(a => !a.fills).map(option).join('')}</optgroup></select></label>
+    ${app && !app.fills ? `<p class="muted">${esc(app.name)} không tự điền được. Số tài khoản sẽ được chép sẵn để bạn dán.</p>` : ''}</div>`;
+}
+let stopCamera = null, scanning = 0;
+const scanner = $('#scanner'), scanSays = text => { $('#scan-says').textContent = text; };
+function closeScanner() { scanning++; stopCamera?.(); stopCamera = null; if (scanner.open) scanner.close(); }
+function useCode(text) {
+  const code = readQr(text);
+  if (!code) { scanSays('Đây không phải mã thanh toán, hoặc mã bị mờ.'); return false; }
+  closeScanner();
+  draft = { ...draft, pay: code.payee && { ...code.payee, purpose: code.purpose }, entry: code.amount ? c.amountToEntry(code.amount) : draft.entry, note: draft.note || code.name.slice(0, 120) };
+  recordScreen(); view.scrollTop = 0;
+  if (!code.payee) say('Mã này không mở được app ngân hàng. Bạn trả như thường lệ, app chỉ ghi khoản chi.');
+  return true;
+}
+async function openScanner() {
+  const turn = ++scanning;
+  scanSays('Đang mở camera…'); scanner.showModal();
+  try {
+    const { scanCamera } = await import('./scan.js');
+    if (turn !== scanning) return;
+    const stop = await scanCamera($('video', scanner), text => turn !== scanning || useCode(text));
+    if (turn !== scanning) return stop();                // closed while the camera was starting
+    stopCamera = stop; scanSays('Đưa mã vào khung hình.');
+  } catch { if (turn === scanning) scanSays('Không mở được camera. Hãy cho phép dùng camera, hoặc chọn ảnh có mã.'); }
+}
+async function scanFile(file) {
+  try { const { scanPicture } = await import('./scan.js'), text = await scanPicture(file); if (text) useCode(text); else scanSays('Không thấy mã QR trong ảnh này.'); }
+  catch { scanSays('Không đọc được ảnh này.'); }
+}
+function openBank(app, pay, amount) {
+  if (!app.fills) navigator.clipboard?.writeText(pay.account).catch(() => {});
+  location.href = payLink(app.id, pay, amount, pay.purpose, new URL('xong.html', location.href.split('#')[0]).href);
+}
+
 function save() {
-  const amount = c.entryToAmount(draft.entry);
+  const amount = c.entryToAmount(draft.entry), pay = draft.pay, app = pay && appOf(store.get().payApp);
   if (!amount) return say('Nhập số tiền trước. Gõ 45 là 45.000đ.');
   if (!draft.cat) return say('Chọn danh mục trước khi lưu.');
+  if (pay && !app) { view.scrollTop = 0; return say('Chọn app để trả tiền trước.'); }
   const editing = draft.id, day = draft.date ?? today(), fields = { amount, cat: draft.cat, note: draft.note.trim(), date: day };
   const item = { id: editing ?? crypto.randomUUID(), at: Date.now(), ...fields };
-  if (!commit(s => ({ ...s, expenses: editing ? s.expenses.map(e => e.id === editing ? { ...e, ...fields } : e) : [...s.expenses, item] }))) return;
+  if (!commit(s => ({ ...s, expenses: editing ? s.expenses.map(e => e.id === editing ? { ...e, ...fields } : e) : [...s.expenses, item], ...(pay ? { pending: item.id } : {}) }))) return;
   if (editing) { draft = blank(); go('lichsu'); return say('Đã lưu thay đổi.'); }
   draft = { ...blank(), date: draft.date };              // the day stays, for writing down several past expenses
   recordScreen();
   navigator.storage?.persist?.().catch(() => {});
+  if (pay) return openBank(app, pay, amount);
   const when = day === today() ? '' : `, ${c.dayLabel(day, today()).toLowerCase()}`;
   say(`Đã lưu ${c.formatVnd(amount)}, ${c.categoryOf(store.get(), item.cat).name}${when}`, { label: 'Hoàn tác', action: () => {
     if (commit(s => ({ ...s, expenses: s.expenses.filter(e => e.id !== item.id) }))) { render(); say('Đã bỏ khoản vừa lưu.'); }
@@ -253,7 +297,11 @@ function render() {
 }
 const actions = {
   toast: () => { const run = toastAction; toastAction = null; toast.className = ''; run?.(); },
-  save, delete: remove, backup, budget: budgetSheet,
+  save, delete: remove, backup, scan: openScanner, 'scan-close': closeScanner, 'scan-picture': () => $('#picture').click(),
+  'no-pay': () => { draft.pay = null; recordScreen(); },
+  paid: () => { if (commit(s => ({ ...s, pending: '' }))) render(); },
+  unpaid: () => { if (commit(s => ({ ...s, pending: '', expenses: s.expenses.filter(e => e.id !== s.pending) }))) { render(); say('Đã bỏ khoản chưa trả.'); } },
+  budget: budgetSheet,
   cancel: () => { draft = blank(); go('lichsu'); },
   snooze: () => { if (commit(s => ({ ...s, snoozeUntil: Date.now() + 7 * 86400000 }))) render(); },
   install: async () => { const p = installPrompt; installPrompt = null; await p?.prompt(); render(); },
@@ -286,6 +334,7 @@ view.addEventListener('input', e => {
   if (e.target.id === 'find') { filter.text = e.target.value; historyList(); }
 });
 view.addEventListener('change', e => {
+  if (e.target.id === 'pay-app') { const payApp = e.target.value; if (commit(s => ({ ...s, payApp }))) recordScreen(); }
   if (e.target.id === 'only') { filter.cat = e.target.value; historyList(); }
   if (e.target.matches('.day input')) {
     const day = e.target.value;
@@ -295,10 +344,12 @@ view.addEventListener('change', e => {
   }
   if (e.target.id === 'file' && e.target.files[0]) { restore(e.target.files[0]); e.target.value = ''; }
 });
+$('#picture').addEventListener('change', e => { if (e.target.files[0]) scanFile(e.target.files[0]); e.target.value = ''; });
+scanner.addEventListener('close', closeScanner);
 document.addEventListener('keydown', e => {              // a real keyboard works too
-  if (here() !== 'ghi' || sheet.open || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (here() !== 'ghi' || sheet.open || scanner.open || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.target.id === 'note') { if (e.key === 'Enter' && !e.isComposing) e.target.blur(); return; }
-  if (e.target.matches('input')) return;
+  if (e.target.matches('input, select')) return;
   if (/^[0-9,]$/.test(e.key)) press(e.key);
   else if (e.key === 'Backspace') press('back');
   else if (e.key === 'Enter' && !e.target.closest('button, a')) save();
@@ -311,7 +362,7 @@ addEventListener('storage', e => { if (e.key === KEY) { store.reload(); render()
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; if (here() === 'ghi' && !draft.entry) render(); });
 let lastDay = today();
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) return;
+  if (document.hidden) return closeScanner();
   if (!draft.id && !draft.entry) draft.date = null;      // coming back later means today again
   if (lastDay !== today()) { if (month === lastDay.slice(0, 7)) month = today().slice(0, 7); lastDay = today(); }
   if (!sheet.open && document.activeElement?.id !== 'find') render();
