@@ -41,8 +41,8 @@ export const noteFor = amount => amount > 0 ? NOTES.find(n => n * 1000 <= amount
 
 /* ---- days: always local, as YYYY-MM-DD ---- */
 const two = n => String(n).padStart(2, '0');
-export const dayKey = d => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
-const toDate = key => { const [y, m, d] = key.split('-').map(Number); return new Date(y, m - 1, d); };
+export const dayKey = d => `${String(d.getFullYear()).padStart(4, '0')}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+const toDate = key => { const [y, m, d] = key.split('-').map(Number), day = new Date(2000, 0, 1); day.setFullYear(y, m - 1, d); return day; };
 export const shiftDay = (key, by) => { const d = toDate(key); d.setDate(d.getDate() + by); return dayKey(d); };
 export const shiftMonth = (month, by) => { const [y, m] = month.split('-').map(Number); return dayKey(new Date(y, m - 1 + by, 1)).slice(0, 7); };
 export const daysInMonth = month => { const [y, m] = month.split('-').map(Number); return new Date(y, m, 0).getDate(); };
@@ -124,7 +124,7 @@ export function readBackup(text) {
     throw new Error('Đây không phải file sao lưu của app này.');
   return {
     ...emptyState(),
-    expenses: file.expenses.map(e => ({ id: e.id, amount: e.amount, date: e.date, cat: e.cat, note: e.note, at: Number(e.at) || 0, ...(isText(e.payee, 1) ? { payee: e.payee } : {}) })),
+    expenses: file.expenses.map(e => ({ id: e.id, amount: e.amount, date: e.date, cat: e.cat, note: e.note, at: Number(e.at) || 0, ...(isText(e.payee, 1) ? { payee: e.payee } : {}), ...(e.ask === true ? { ask: true } : {}) })),
     categories: file.categories.map(c => ({ id: c.id, name: c.name, icon: c.icon, ...(c.hidden ? { hidden: true } : {}) })),
     budget: isMoney(file.budget) ? file.budget : 0,
   };
