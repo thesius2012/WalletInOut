@@ -9,7 +9,7 @@ export const CATEGORIES = [
   { id: 'choi', name: 'Giải trí', icon: '🎬' },
   { id: 'khac', name: 'Khác', icon: '📦' },
 ];
-export const emptyState = () => ({ v: 1, expenses: [], categories: CATEGORIES.map(c => ({ ...c })), budget: 0, plans: {}, moves: {}, marks: {}, startDay: 1, backupAt: 0, snoozeUntil: 0, payApp: '', pending: '', autoScan: false, inboxKey: '', fundKey: '', seen: [] });
+export const emptyState = () => ({ v: 1, expenses: [], categories: CATEGORIES.map(c => ({ ...c })), budget: 0, plans: {}, moves: {}, marks: {}, startDay: 1, backupAt: 0, snoozeUntil: 0, payApp: '', myApps: [], pending: '', autoScan: false, inboxKey: '', fundKey: '', seen: [] });
 
 /* ---- money ---- */
 // An entry is what the keypad typed, in thousands of dong: "45" is 45.000đ, "45,5" is 45.500đ.
