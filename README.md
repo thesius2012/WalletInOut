@@ -15,8 +15,8 @@ App ghi chi tiêu hằng ngày cho điện thoại. Cài từ trình duyệt, ch
 ## Cách dùng
 
 - Số tiền tính bằng nghìn: `45` là 45.000đ, `45,5` là 45.500đ. Thẻ đổi màu theo mệnh giá tiền.
-- **Quét QR**: quét mã ngay trong app, chọn danh mục, bấm Lưu và trả. App ghi khoản chi rồi mở app
-  ngân hàng. MB, BIDV, VietinBank, ACB, OCB được điền sẵn; app khác thì số tài khoản được chép sẵn.
+- **Quét QR**: mã có sẵn số tiền thì app ghi khoản chi rồi mở thẳng màn hình chuyển khoản, danh mục chọn sau. Lần
+  sau trả cùng người đó thì app tự lấy danh mục cũ. MB, BIDV, VietinBank, ACB, OCB được điền sẵn; app khác thì số tài khoản được chép sẵn.
 - Mỗi tháng sao lưu một lần (app sẽ nhắc) và cất file ở nơi khác máy.
 
 ## Cho người sửa code

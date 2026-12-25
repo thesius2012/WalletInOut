@@ -38,7 +38,9 @@ là thấy khác màu ngay. Danh mục đang chọn hiện trong "cửa sổ tro
 
 ## Quét QR rồi trả
 
-Ghi trước, trả sau: quét VietQR, chọn danh mục, lưu, rồi mở app ngân hàng với thông tin điền sẵn. Không đọc
+Ghi trước, trả sau: quét VietQR, khoản chi được ghi, app ngân hàng mở ra với thông tin điền sẵn. Mã đủ số
+tiền và ngân hàng tự điền được thì không phải bấm gì ở giữa. Danh mục hỏi ở lần quay lại, hoặc lấy theo lần
+trả trước cho cùng tài khoản; chưa trả lời thì tính vào Khác. Không đọc
 được giao dịch hay thông báo của app khác trên iPhone, nên đây là lúc duy nhất app biết khoản chi.
 
 - Mã sai mã kiểm (CRC) bị từ chối, để không chuyển nhầm người.

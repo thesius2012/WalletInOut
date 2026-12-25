@@ -41,32 +41,43 @@ await step('the camera reads the code and fills in the sum', async () => {
   assert.equal(await p.locator('.sum').textContent(), '45.000đ'); assert.match(await p.locator('.notice.pay').textContent(), /Trả tới Vietcombank 0000000000/);
   assert.equal(await p.locator('#scanner').evaluate(d => d.open), false); await reachable(p); await shot(p, '20-pay');
 });
-await step('nothing is saved before a category and an app are chosen', async () => {
-  await p.locator('.save').tap(); await toast(p, 'Chọn danh mục'); await p.locator('.cat', { hasText: 'Ăn uống' }).tap();
-  await p.locator('.save').tap(); await toast(p, 'Chọn app để trả tiền'); await p.locator('#pay-app').selectOption('mb'); assert.equal(links.length, 0); assert.equal(await spent(p), '0đ');
+const scan = p => p.locator('[data-do=scan]').tap();
+const bank = p => p.waitForURL('https://dl.vietqr.io/**');
+const saved = p => p.evaluate(() => JSON.parse(localStorage.getItem('chitieu:v1')).expenses.map(e => [e.cat, e.note, Boolean(e.ask)]));
+await step('nothing is saved before an app is chosen', async () => {
+  await p.locator('.save').tap(); await toast(p, 'Chọn app để trả tiền'); assert.equal(links.length, 0); assert.equal(await spent(p), '0đ');
 });
-await step('the expense is written, then the bank opens with the details', async () => {
-  await p.locator('.cat', { hasText: 'Ăn uống' }).tap(); await p.locator('#note').fill('riêng tư'); await shot(p, '21-pay-ready');
-  await p.locator('.save').tap(); await p.waitForURL('https://dl.vietqr.io/**');
+await step('no category is needed to pay: the expense is written, then the bank opens', async () => {
+  await p.locator('#pay-app').selectOption('mb'); await p.locator('#note').fill('riêng tư'); await shot(p, '21-pay-ready'); await p.locator('.save').tap(); await bank(p);
   assert.deepEqual(links, ['https://dl.vietqr.io/pay?app=mb&am=45000&tn=Ban+so+3&ba=0000000000@vcb&url=' + url + 'xong.html']);
 });
-await step('back in the app it asks, and "not paid" takes the expense out', async () => {
-  await p.goto(url); await p.locator('.notice', { hasText: 'Đã trả 45.000đ chưa?' }).waitFor(); assert.equal(await spent(p), '45.000đ'); await reachable(p); await shot(p, '22-asked');
-  await p.locator('[data-do=unpaid]').tap(); await toast(p, 'Đã bỏ khoản chưa trả'); assert.equal(await spent(p), '0đ');
+await step('back in the app one tap gives the category', async () => {
+  await p.goto(url); await p.locator('.notice', { hasText: 'Đã trả 45.000đ' }).waitFor(); assert.equal(await spent(p), '45.000đ'); await reachable(p); await shot(p, '22-asked');
+  await p.locator('.chip', { hasText: 'Ăn uống' }).tap(); await toast(p, 'Đã lưu 45.000đ, Ăn uống'); assert.equal(await p.locator('.notice').count(), await p.locator('.notice', { hasText: 'Cài app' }).count());
+  assert.deepEqual(await saved(p), [['an', 'riêng tư', false]]);
 });
-await step('the app is remembered, and "paid" keeps the expense', async () => {
-  await p.locator('[data-do=scan]').tap(); await p.locator('.notice.pay').waitFor(); assert.equal(await p.locator('#pay-app').inputValue(), 'mb');
-  await p.locator('.cat', { hasText: 'Ăn uống' }).tap(); await p.locator('.save').tap(); await p.waitForURL('https://dl.vietqr.io/**');
-  await p.goto(url); await p.locator('[data-do=paid]').tap(); assert.equal(await spent(p), '45.000đ'); await p.reload(); assert.equal(await p.locator('[data-do=paid]').count(), 0);
+await step('the next scan goes straight to the bank and knows the category', async () => {
+  await scan(p); await bank(p); assert.equal(links.length, 2); await p.goto(url);
+  assert.equal(await p.locator('.chip').count(), 0); await p.locator('.notice', { hasText: 'Ăn uống' }).waitFor(); await shot(p, '27-known'); await p.locator('[data-do=paid]').tap();
+  assert.deepEqual(await saved(p), [['an', 'riêng tư', false], ['an', 'riêng tư', false]]); await p.reload(); assert.equal(await p.locator('[data-do=paid]').count(), 0);
 });
-await step('a bank that fills in nothing gets the account number copied', async () => {
-  await p.locator('[data-do=scan]').tap(); await p.locator('.notice.pay').waitFor(); await p.locator('#pay-app').selectOption('vcb'); await p.locator('.notice.pay', { hasText: 'chép sẵn' }).waitFor(); await reachable(p); await shot(p, '23-paste');
+await step('"not paid" takes the expense out', async () => {
+  await scan(p); await bank(p); await p.goto(url); assert.equal(await spent(p), '135.000đ'); await p.locator('[data-do=unpaid]').tap(); await toast(p, 'Đã bỏ khoản chưa trả'); assert.equal(await spent(p), '90.000đ');
+});
+await step('a bank that fills in nothing waits for a tap and gets the account number copied', async () => {
+  await p.locator('nav a', { hasText: 'Cài đặt' }).tap(); await p.locator('#pay-app').selectOption('vcb'); await p.locator('nav a', { hasText: 'Ghi' }).tap();
+  await scan(p); await p.locator('.notice.pay', { hasText: 'chép sẵn' }).waitFor(); assert.equal(await p.locator('.cat[aria-pressed=true]').textContent(), '🍜Ăn uống'); await reachable(p); await shot(p, '23-paste');
   await p.evaluate(() => { const c = navigator.clipboard, real = c.writeText.bind(c); c.writeText = t => { sessionStorage.copied = t; return real(t); }; });
-  await p.locator('.cat', { hasText: 'Khác' }).tap(); await p.locator('.save').tap(); await p.waitForURL('https://dl.vietqr.io/**'); assert.match(links.at(-1), /app=vcb/);
+  await p.locator('.save').tap(); await bank(p); assert.match(links.at(-1), /app=vcb/);
   await p.goto(url); assert.equal(await p.evaluate(() => sessionStorage.copied), '0000000000'); await p.locator('[data-do=paid]').tap();
 });
+await step('the camera can start with the app, but not over an open question', async () => {
+  await p.locator('nav a', { hasText: 'Cài đặt' }).tap(); await p.locator('#auto-scan').check(); await p.goto(url); await p.locator('.notice.pay').waitFor();
+  await p.locator('.save').tap(); await bank(p); await p.goto(url); await p.locator('[data-do=paid]').waitFor(); await p.waitForTimeout(500); assert.equal(await p.locator('#scanner').evaluate(d => d.open), false);
+  await p.locator('[data-do=paid]').tap(); await p.locator('nav a', { hasText: 'Cài đặt' }).tap(); await p.locator('#auto-scan').uncheck(); await p.locator('nav a', { hasText: 'Ghi' }).tap();
+});
 await step('"only write" saves without opening a bank', async () => {
-  const before = links.length; await p.locator('[data-do=scan]').tap(); await p.locator('[data-do=no-pay]').tap(); await p.locator('.cat', { hasText: 'Khác' }).tap(); await p.locator('.save').tap(); await toast(p, 'Đã lưu 45.000đ'); assert.equal(links.length, before);
+  const before = links.length; await scan(p); await p.locator('[data-do=no-pay]').tap(); await p.locator('.cat', { hasText: 'Khác' }).tap(); await p.locator('.save').tap(); await toast(p, 'Đã lưu 45.000đ'); assert.equal(links.length, before);
 });
 await step('a picture works too, without a camera, on a small dark phone', async () => {
   const q = await open({ viewport: { width: 320, height: 568 }, colorScheme: 'dark' }); await q.evaluate(() => { navigator.mediaDevices.getUserMedia = () => Promise.reject(new Error('no')); });

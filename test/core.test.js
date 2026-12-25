@@ -156,3 +156,22 @@ test('a backup reminder comes at ten expenses, then every 30 days', () => {
   assert.equal(c.needsBackup(state(ten, { backupAt: 60 * day }), now), true);
   assert.equal(c.needsBackup(state(ten, { snoozeUntil: now + 1 }), now), false);
 });
+test('a person paid before brings back the newest category and note', () => {
+  const paid = (id, cat, note, at, more = {}) => ({ ...exp(id, 1, '2026-12-01', cat, note, at), payee: 'vcb:1', ...more });
+  const st = state([paid('b', 'an', 'phở', 2), paid('a', 'di', 'cũ', 1), paid('c', 'khac', '', 3, { ask: true }), exp('d', 1, '2026-12-01', 'mua', '', 9)]);
+  assert.deepEqual(c.recall(st, 'vcb:1'), { cat: 'an', note: 'phở' });
+  assert.equal(c.recall(st, 'mb:1'), null);
+});
+test('a hidden category is not brought back', () => {
+  const st = state([{ ...exp('a', 1, '2026-12-01', 'an', 'phở'), payee: 'vcb:1' }]);
+  st.categories[0].hidden = true;
+  assert.deepEqual(c.recall(st, 'vcb:1'), { cat: '', note: 'phở' });
+});
+test('until a category is chosen an expense counts as other', () => {
+  assert.equal(c.spareCategory(c.emptyState()), 'khac');
+  assert.equal(c.spareCategory({ categories: [{ id: 'x', name: 'X', icon: '', hidden: true }, { id: 'y', name: 'Y', icon: '' }] }), 'y');
+});
+test('a backup keeps who was paid', () => {
+  assert.equal(c.readBackup(c.makeBackup(state([{ ...exp('a', 1, '2026-12-01'), payee: 'vcb:1' }]))).expenses[0].payee, 'vcb:1');
+  assert.ok(!('payee' in c.readBackup(c.makeBackup(state([exp('a', 1, '2026-12-01')]))).expenses[0]));
+});
