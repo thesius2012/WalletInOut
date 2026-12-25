@@ -64,7 +64,7 @@ export function recall(state, payee) {
 }
 // Payments the shortcut sent. "seen" remembers the numbers, so one that was thrown out does not come back.
 export function takeItems(state, items) {
-  const fresh = items.filter(x => !state.seen.includes(x.id) && x.amount > 0), expenses = fresh.map(({ id, amount, place, at }) => {
+  const fresh = items.filter(x => !state.seen.includes(x.id) && isMoney(x.amount) && x.amount > 0), expenses = fresh.map(({ id, amount, place, at }) => {
     const payee = place && 'momo:' + plain(place), known = payee ? recall(state, payee) : null;
     return { id: 'in-' + id, amount, date: dayKey(new Date(at)), at, note: known?.note || place, cat: known?.cat || spareCategory(state), ...(payee ? { payee } : {}), from: 'momo', ...(known?.cat ? {} : { ask: true }) };
   });
@@ -132,11 +132,12 @@ export function readBackup(text) {
 const union = (first, second) => [...first, ...second.filter(x => !first.some(y => y.id === x.id))];
 export function mergeBackup(now, file) {
   const expenses = union(now.expenses, file.expenses), fresh = !now.expenses.length;
+  const categories = fresh ? union(file.categories, now.categories) : union(now.categories, file.categories);
   return {
     added: expenses.length - now.expenses.length,
     state: {
       ...now, expenses,
-      categories: fresh ? union(file.categories, now.categories) : union(now.categories, file.categories),
+      categories: categories.every(k => k.hidden) ? categories.map(({ hidden, ...k }) => k) : categories,
       budget: (fresh && file.budget) || now.budget || file.budget,
     },
   };
