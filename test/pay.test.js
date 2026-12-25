@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as pay from '../app/pay.js';
 import { emptyState, mergeBackup, makeBackup } from '../app/core.js';
+import { BANKS } from '../app/banks.js';
 
 const f = (id, v) => id + String(v.length).padStart(2, '0') + v;
 const seal = body => body + '6304' + pay.checksum(body + '6304');
@@ -52,4 +53,36 @@ test('a payment that waits for an answer never enters a backup', () => {
   assert.equal(emptyState().pending, ''); assert.equal(emptyState().payApp, '');
   assert.doesNotMatch(makeBackup(s), /pending|payApp/);
   assert.equal(mergeBackup(s, emptyState()).state.payApp, 'mb');
+});
+test('a code is read with spaces around it and a checksum in small letters', () => {
+  const letters = Array.from({ length: 20 }, (_, i) => code({ amount: String(1000 + i) })).find(x => /[A-F]/.test(x.slice(-4)));
+  assert.ok(pay.readQr(` ${letters.slice(0, -4)}${letters.slice(-4).toLowerCase()}\n`));
+});
+test('a code whose fields do not add up is refused, even with a good checksum', () => {
+  for (const wrong of ['5999AB', 'ab02xx', '59']) assert.equal(pay.readQr(seal(f('00', '01') + wrong)), null, wrong);
+});
+test('an amount with a part of a dong is rounded, so the book holds whole numbers', () => assert.equal(pay.readQr(code({ amount: '45000.4' })).amount, 45000));
+test('an account number has up to 19 characters', () => {
+  assert.equal(pay.readQr(code({ account: '1'.repeat(19) })).payee.account.length, 19);
+  assert.equal(pay.readQr(code({ account: '1'.repeat(20) })).payee, null);
+});
+test('only the VietQR network names an account to pay', () => {
+  const other = code().replace('A000000727', 'A000000775').slice(0, -8);
+  assert.equal(pay.readQr(seal(other)).payee, null);
+});
+test('the purpose in the bank link is plain letters and at most 50 long', () => {
+  const tn = purpose => pay.payLink('mb', { account: '1', code: 'vcb' }, 1, purpose, back).match(/&tn=([^&]*)/)[1];
+  assert.equal(tn('TRẢ ĐƠN 5'), 'TRA+DON+5');
+  assert.equal(tn('Trả đơn'.normalize('NFD')), 'Tra+don');
+  assert.equal(tn('x'.repeat(200)).length, 50);
+  assert.equal(tn('🍜 ???'), 'Chuyen+tien');
+});
+test('a code of a common bank is paid to that bank', () => {
+  for (const [bin, bank] of [['970415', 'icb'], ['970418', 'bidv'], ['970422', 'mb'], ['970416', 'acb'], ['970448', 'ocb'], ['970436', 'vcb'], ['970407', 'tcb']]) assert.equal(pay.readQr(code({ bin })).payee?.code, bank, bin);
+});
+test('no code in the bank list can break the link', () => {
+  for (const [bin, bank] of BANKS) assert.match(`${bin} ${bank}`, /^\d{6} [a-z0-9 -]+$/);
+});
+test('the banks the README promises are filled in on both kinds of phone', () => {
+  for (const iphone of [true, false]) for (const id of ['mb', 'bidv', 'icb', 'acb', 'ocb']) assert.ok(pay.payApps(iphone).find(a => a.id === id)?.fills, id);
 });

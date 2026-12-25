@@ -30,7 +30,7 @@ test('nothing points to another site, except the bank app link and the inbox', (
 });
 test('the guide explains every message the phone can show', () => {
   const guide = fs.readFileSync(path.join(app, 'huong-dan.html'), 'utf8'), worker = fs.readFileSync(path.join(app, '..', 'inbox', 'src', 'worker.js'), 'utf8');
-  for (const text of ['', 'x', 'thành công']) assert.ok(guide.includes(refusal(text).split(/\.| trên màn hình/)[0]), refusal(text));
+  for (const text of ['', 'x', 'thành công', 'nhận tiền thành công']) assert.ok(guide.includes(refusal(text).split(/\.| trên màn hình/)[0]), refusal(text));
   assert.ok(worker.includes('Hộp thư này không còn') && guide.includes('Hộp thư này không còn'));
 });
 test('every page has a content security policy, and only the app may reach the inbox', () => {

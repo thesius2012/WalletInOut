@@ -127,7 +127,7 @@ test('a file that is no backup is refused', () => {
 test('a backup with impossible values is refused', () => {
   const file = over => JSON.stringify({ app: 'chi-tieu', ...state([{ ...exp('a', 1000, '2026-12-01'), ...over }]) });
   assert.doesNotThrow(() => c.readBackup(file({})));
-  for (const over of [{ amount: -5 }, { amount: 1.5 }, { amount: '1' }, { date: '2026-02-31' }, { date: 'x' }, { note: 5 }, { id: '' }])
+  for (const over of [{ amount: -5 }, { amount: 0 }, { amount: 1.5 }, { amount: '1' }, { date: '2026-02-31' }, { date: '2027-02-29' }, { date: 'x' }, { note: 5 }, { id: '' }])
     assert.throws(() => c.readBackup(file(over)), /không phải/i, JSON.stringify(over));
 });
 test('restoring adds what is missing and keeps what is there', () => {
@@ -198,10 +198,105 @@ test('the inbox key never enters a backup', () => {
   assert.doesNotMatch(c.makeBackup({ ...c.emptyState(), inboxKey: 'secret' }), /secret|inboxKey/);
 });
 test('a sum that a backup would refuse never gets into the book', () => {
-  const s = c.takeItems(c.emptyState(), [{ id: 1, amount: 1e21, place: 'A', at: 1 }, { id: 2, amount: 1.5, place: 'A', at: 1 }, { id: 3, amount: 5000, place: 'A', at: 1 }]);
+  const s = c.takeItems(c.emptyState(), [{ id: 1, amount: 1e21, place: 'A', at: 1 }, { id: 2, amount: 1.5, place: 'A', at: 1 }, { id: 3, amount: 5000, place: 'A', at: 1 }, { id: 4, amount: 0, place: 'A', at: 1 }]);
   assert.equal(s.added, 1); assert.equal(c.readBackup(c.makeBackup(s.state)).expenses.length, 1);
 });
 test('a backup that hides every category leaves them all visible', () => {
   const empty = c.emptyState(), file = { ...empty, categories: empty.categories.map(x => ({ ...x, hidden: true })) };
   assert.ok(c.mergeBackup(empty, file).state.categories.every(x => !x.hidden));
+});
+test('the day is that of the phone, not of London', () => {
+  const zone = process.env.TZ, at = Date.UTC(2026, 11, 31, 17, 30);
+  try {
+    process.env.TZ = 'Asia/Ho_Chi_Minh';                 // half past midnight on New Year's Day there
+    assert.equal(c.dayKey(new Date(at)), '2027-01-01');
+    assert.equal(c.takeItems(c.emptyState(), [{ id: 1, amount: 5, place: '', at }]).state.expenses[0].date, '2027-01-01');
+  } finally { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; }
+});
+test('leap days are counted, and only in leap years', () => {
+  assert.deepEqual(['2027-02', '2028-02', '2100-02', '2000-02'].map(c.daysInMonth), [28, 29, 28, 29]);
+  assert.equal(c.shiftDay('2028-02-28', 1), '2028-02-29');
+  assert.equal(c.shiftDay('2028-03-01', -1), '2028-02-29');
+  assert.equal(c.dayLabel('2026-12-31', '2027-01-01'), 'Hôm qua');
+});
+test('the largest and the smallest sum pass through the keypad unchanged', () => {
+  for (const n of [1, 999999999]) assert.equal(c.entryToAmount(type(c.amountToEntry(n))), n);
+});
+test('short money keeps one decimal below ten thousand', () => {
+  assert.deepEqual([1500, 9900, 10000].map(c.formatShort), ['1,5k', '9,9k', '10k']);
+});
+test('the daily amount never adds up to more than what is left', () => {
+  const s = c.summarize(state([exp('a', 1000000, '2026-12-01')], { budget: 1500000 }), '2026-12', '2026-12-25');
+  assert.ok(s.perDay > 0 && s.perDay * s.daysLeft <= s.left);
+});
+test('a budget spent to the last dong leaves nothing, not no budget', () => {
+  const s = c.summarize(state([exp('a', 500000, '2026-12-01')], { budget: 500000 }), '2026-12', '2026-12-25');
+  assert.deepEqual([s.left, s.perDay], [0, 0]);
+});
+test('spaces that the phone keyboard adds do not spoil a search', () => {
+  assert.equal(c.history(state([exp('a', 1, '2026-12-01', 'khac', 'Phở')]), { text: ' phở ' }).length, 1);
+});
+test('accents stored as separate marks are the same words', () => {
+  const st = state([{ ...exp('a', 1, '2026-12-01', 'an', 'Phở bò'.normalize('NFD')), payee: 'momo:pho hoa' }]);
+  assert.equal(c.history(st, { text: 'phở bò'.normalize('NFC') }).length, 1);
+  assert.equal(c.takeItems(st, [{ id: 1, amount: 5, place: 'Phở Hòa'.normalize('NFD'), at: 1 }]).state.expenses[1].cat, 'an');
+});
+test('CSV lists one day in the order things were written down', () => {
+  const csv = c.toCsv(state([exp('a', 2, '2026-12-01', 'an', 'sau', 9), exp('b', 1, '2026-12-01', 'an', 'trước', 5)]));
+  assert.match(csv, /trước\r\n.*sau\r\n$/);
+});
+test('CSV carries no formula of any kind, also not from a category name', () => {
+  for (const start of ['=', '+', '-', '@', '\t']) {
+    const csv = c.toCsv(state([exp('a', 1, '2026-12-01', 'x', start + '1')], { categories: [{ id: 'x', name: start + '2', icon: '' }] }));
+    assert.equal(csv.split('\r\n')[1], `2026-12-01,'${start}2,1,'${start}1`);
+  }
+});
+test('a note of several lines stays in one CSV cell', () => {
+  assert.match(c.toCsv(state([exp('a', 1, '2026-12-01', 'an', 'một\nhai')])), /,"một\nhai"\r\n$/);
+});
+test('a past month does not count what was spent after it', () => {
+  const s = c.summarize(state([exp('a', 5, '2026-11-30'), exp('b', 7, '2026-12-01'), exp('c', 9, '2027-11-02')]), '2026-11', '2027-11-05');
+  assert.deepEqual([s.total, s.count, s.byDay.at(-1)], [5, 1, 5]);
+});
+test('a hidden category is still hidden after restoring', () => {
+  const st = c.emptyState(); st.categories[1].hidden = true;
+  assert.deepEqual(c.readBackup(c.makeBackup(st)).categories, st.categories);
+});
+test('damaged details in a backup do not get into the book', () => {
+  const file = over => JSON.stringify({ app: 'chi-tieu', ...state([exp('a', 1000, '2026-12-01')]), ...over });
+  for (const budget of [-5, 'x', null, 1.5]) assert.equal(c.readBackup(file({ budget })).budget, 0, String(budget));
+  assert.equal(c.readBackup(file({ expenses: [{ ...exp('a', 1, '2026-12-01'), at: 'x' }] })).expenses[0].at, 0);
+  for (const bad of [null, { id: 'x' }, { id: 'x', name: '', icon: '' }, { id: '', name: 'X', icon: '' }, { id: 'x', name: 'X' }]) assert.throws(() => c.readBackup(file({ categories: [bad] })), /không phải/i, JSON.stringify(bad));
+});
+test('restoring never takes away a category of this phone', () => {
+  const own = { id: 'x1', name: 'Cà phê', icon: '☕' }, one = { categories: [{ id: 'an', name: 'Ăn ngoài', icon: '🍜' }], expenses: [], budget: 0 };
+  assert.ok(c.mergeBackup(state([exp('a', 1, '2026-12-01')], { categories: [...c.emptyState().categories, own] }), one).state.categories.some(x => x.id === 'x1'));
+  assert.equal(c.mergeBackup(c.emptyState(), one).state.categories.length, 7);
+});
+test('restoring brings the budget back where none is set', () => {
+  assert.equal(c.mergeBackup(state([exp('a', 1, '2026-12-01')]), state([], { budget: 9 })).state.budget, 9);
+});
+test('the reminder waits for 30 full days', () => {
+  const day = 86400000, st = state(Array.from({ length: 10 }, (_, i) => exp('e' + i, 1, '2026-12-01')), { backupAt: 50 * day });
+  assert.equal(c.needsBackup(st, 80 * day), false);
+  assert.equal(c.needsBackup(st, 80 * day + 1), true);
+});
+test('a shop whose category is now hidden is asked about again', () => {
+  const st = state([{ ...exp('a', 1, '2026-12-01', 'an', 'phở'), payee: 'momo:pho hoa' }]);
+  st.categories[0].hidden = true;
+  const e = c.takeItems(st, [{ id: 8, amount: 5, place: 'Phở Hòa', at: 1 }]).state.expenses[1];
+  assert.deepEqual([e.cat, e.ask], ['khac', true]);
+});
+test('after hundreds of payments a full box that comes again is still known', () => {
+  const box = from => Array.from({ length: 200 }, (_, i) => ({ id: from + i, amount: 5, place: '', at: 1 }));
+  const book = [1, 201, 401].reduce((s, from) => c.takeItems(s, box(from)).state, c.emptyState());
+  assert.equal(c.takeItems(book, box(401)).added, 0);
+  assert.equal(c.takeItems(c.takeItems(book, box(601)).state, box(401)).added, 0);
+});
+test('a shop nobody has given a category yet is still asked about after restoring a backup', () => {
+  const waiting = c.takeItems(c.emptyState(), [{ id: 1, amount: 5, place: 'Phở Hòa', at: 1 }]).state, restored = c.mergeBackup(c.emptyState(), c.readBackup(c.makeBackup(waiting))).state;
+  assert.equal(c.takeItems(restored, [{ id: 2, amount: 5, place: 'Phở Hòa', at: 2 }]).state.expenses[1].ask, true);
+});
+test('one date typed with a short year does not make the whole backup unreadable', () => {
+  assert.equal(c.readBackup(c.makeBackup(state([exp('a', 1, '2026-12-01'), exp('b', 1, '0026-12-01')]))).expenses.length, 2);
 });

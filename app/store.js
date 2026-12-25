@@ -13,7 +13,8 @@ export function createStore(storage) {
       if (!Array.isArray(saved.expenses) || !Array.isArray(saved.categories)) throw new Error('wrong shape');
       return { ...emptyState(), ...saved };
     } catch {
-      storage.setItem('chitieu:hong:' + Date.now(), raw);      // set aside first, so the next write loses nothing
+      const names = Array.from({ length: storage.length ?? 0 }, (_, i) => storage.key(i));
+      if (!names.some(k => k.startsWith('chitieu:hong:') && storage.getItem(k) === raw)) storage.setItem('chitieu:hong:' + Date.now(), raw);      // set aside once, so the next write loses nothing
       damaged = true;
       return emptyState();
     }

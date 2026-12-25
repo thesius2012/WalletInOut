@@ -43,3 +43,39 @@ test('older data without newer fields gets the defaults', () => {
   const m = memory({ [KEY]: JSON.stringify({ expenses: [], categories: emptyState().categories }) });
   assert.equal(createStore(m).get().budget, 0);
 });
+test('data of a wrong shape is set aside like damaged data', () => {
+  for (const raw of ['null', '5', '{}', '{"expenses":[]}', '{"expenses":{},"categories":[]}']) {
+    const m = memory({ [KEY]: raw }), s = createStore(m);
+    assert.equal(s.damaged, true, raw); assert.equal(s.get().categories.length, 7);
+    s.update(add('a'));
+    assert.ok([...m.map].some(([k, v]) => k !== KEY && v === raw), raw);
+  }
+});
+test('the warning about damaged data ends with the first change that is written', () => {
+  const s = createStore(memory({ [KEY]: '{' }));
+  s.update(add('a'));
+  assert.equal(s.damaged, false);
+});
+test('damaged data that cannot be set aside stays where it is', () => {
+  const m = memory({ [KEY]: '{' }); m.full = true;
+  assert.throws(() => createStore(m));
+  assert.equal(m.map.get(KEY), '{');
+});
+test('a second damage does not replace what was set aside the first time', t => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1 });
+  const m = memory({ [KEY]: '{one' }); createStore(m).update(add('a'));
+  t.mock.timers.tick(1000); m.map.set(KEY, '{two'); createStore(m).update(add('b'));
+  for (const raw of ['{one', '{two']) assert.ok([...m.map.values()].includes(raw), raw);
+});
+test('what another tab wrote shows after a reload', () => {
+  const m = memory(), one = createStore(m), two = createStore(m);
+  one.update(add('a')); two.reload();
+  assert.deepEqual(two.get().expenses.map(e => e.id), ['a']);
+});
+test('opening the app again and again does not fill the phone with copies of damaged data', t => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1 });
+  const m = memory({ [KEY]: '{' });
+  Object.defineProperty(m, 'length', { get: () => m.map.size }); m.key = i => [...m.map.keys()][i] ?? null;
+  for (let i = 0; i < 5; i++) { createStore(m); t.mock.timers.tick(1000); }
+  assert.equal([...m.map.keys()].filter(k => k !== KEY).length, 1);
+});

@@ -398,6 +398,7 @@ view.addEventListener('change', e => {
   if (e.target.id === 'only') { filter.cat = e.target.value; historyList(); }
   if (e.target.matches('.day input')) {
     const day = e.target.value;
+    if (day && day < '2000') { e.target.value = draft.date ?? today(); return say('Năm chưa đúng. Chọn lại ngày.'); }
     if (day > today()) say('Chưa tới ngày đó. Chọn hôm nay hoặc một ngày đã qua.');
     draft.date = !day || day >= today() ? null : day;
     e.target.value = draft.date ?? today(); paintDay();

@@ -5,7 +5,7 @@
   "description": "Sổ chi tiêu cá nhân chạy trên điện thoại",
   "type": "module",
   "scripts": {
-    "test": "node --test test/core.test.js test/store.test.js test/shell.test.js test/pay.test.js test/receipt.test.js",
+    "test": "node --test test/*.test.js",
     "e2e": "node test/e2e.mjs",
     "e2e:pay": "node test/e2e-pay.mjs",
     "e2e:inbox": "node test/e2e-inbox.mjs",
