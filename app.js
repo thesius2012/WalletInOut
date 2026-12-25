@@ -5,6 +5,7 @@ import * as v from './views.js';
 import { createStore, KEY } from './store.js';
 import { INBOX, closeBox, markDone, newKey, openBox, sendAddress, waitingItems } from './inbox.js';
 import { fundLink, readInvite } from './fund-link.js';
+import { justUpdated, keepFresh } from './update.js';
 import { chooseApps, payApps, payLink, readQr, shownApps } from './pay.js';
 
 const $ = (q, root = document) => root.querySelector(q);
@@ -15,6 +16,7 @@ const today = () => c.dayKey(new Date());
 const blank = (more = {}) => ({ id: null, entry: '', cat: '', note: '', date: null, pay: null, old: 0, ...more });      // date null: today, whatever day that is by then
 let store, draft = blank(), filter = { text: '', cat: '' }, shownDays = 60, installPrompt = null, before = '';
 // What is open on the other screens and not written yet.
+let away = false;                                        // on the way to the bank, or a file is being handed over: no new version now
 let period = '', split = null, limits = null, source = '', cal = { month: '', day: '' }, start = null, markDay = 5;
 
 /* ---- messages ---- */
@@ -60,13 +62,13 @@ function paintSum() {                                    // changes in place, so
   $('.sum').textContent = money(amount); $('.sum').classList.toggle('long', amount >= 1e8);
   const f = draft.cat ? b.after(s, { id: draft.id, cat: draft.cat, amount, date: dayOf() }) : null;
   line.className = 'effect ' + (f?.state ?? '');
-  line.textContent = tooSmall() ? `Bấm 000 để thành ${money(amount * 1000)}` : !f ? (amount ? 'Chọn quỹ để ghi' : 'Nhập số tiền') : !f.limit ? `Quỹ ${name} chưa đặt hạn mức` : f.left < 0 ? `Quỹ ${name} sẽ vượt ${money(-f.left)}` : `Quỹ ${name} sẽ còn ${money(f.left)}${f.state === 'near' ? ', sắp chạm' : ''}`;
+  line.textContent = tooSmall() ? `Bấm 000 để thành ${money(amount * 1000)}` : !f ? (amount ? 'Chọn quỹ để ghi' : 'Nhập số tiền') : !f.set ? `Quỹ ${name} chưa đặt hạn mức` : f.left < 0 ? `Quỹ ${name} sẽ vượt ${money(-f.left)}` : `Quỹ ${name} sẽ còn ${money(f.left)}${f.state === 'near' ? ', sắp chạm' : ''}`;
   for (const x of view.querySelectorAll('.cat')) x.setAttribute('aria-pressed', x.dataset.cat === draft.cat);
   $('.save').classList.toggle('off', !amount || tooSmall()); $('.save').classList.toggle('main', !!amount && !tooSmall());
 }
 function paintFunds() {
   const s = store.get(), funds = new Map(b.fundsOf(s, b.periodOf(dayOf(), s.startDay)).map(f => [f.id, f]));
-  $('#funds').innerHTML = s.categories.filter(x => !x.hidden || x.id === draft.cat).map(x => { const f = funds.get(x.id); return `<button class="cat" data-cat="${esc(x.id)}">${esc(x.name)}<small>${!f?.limit ? (f?.spent ? 'đã chi ' + b.brief(f.spent) : 'chưa có hạn mức') : f.left < 0 ? 'vượt ' + money(-f.left) : 'còn ' + money(f.left)}</small></button>`; }).join('');
+  $('#funds').innerHTML = s.categories.filter(x => !x.hidden || x.id === draft.cat).map(x => { const f = funds.get(x.id); return `<button class="cat" data-cat="${esc(x.id)}">${esc(x.name)}<small>${!f?.set ? (f?.spent ? 'đã chi ' + b.brief(f.spent) : 'chưa có hạn mức') : f.left < 0 ? 'vượt ' + money(-f.left) : 'còn ' + money(f.left)}</small></button>`; }).join('');
   $('.day .field').textContent = showDay(dayOf()); paintSum();
 }
 function recordScreen() {
@@ -133,6 +135,7 @@ async function scanFile(file) {
 }
 function openBank(app, pay, amount) {
   if (!app.fills) navigator.clipboard?.writeText(pay.account).catch(() => {});
+  away = true;
   location.href = payLink(app.id, pay, amount, pay.purpose, new URL('xong.html', location.href.split('#')[0]).href);
 }
 
@@ -193,7 +196,7 @@ function saveSplit() {
 const thisPeriod = () => b.periodOf(today(), store.get().startDay);
 function openLimits(open = '') {
   const s = store.get(), funds = new Map(b.fundsOf(s, thisPeriod()).map(f => [f.id, f])), stock = new Set(c.CATEGORIES.map(x => x.id));
-  const items = s.categories.filter(x => !x.hidden).map(x => ({ id: x.id, name: x.name, limit: funds.get(x.id).limit, was: funds.get(x.id).limit, spent: funds.get(x.id).spent, alert: x.alert ?? 80, rule: x.rule ?? 'remind', custom: !stock.has(x.id) }));
+  const items = s.categories.filter(x => !x.hidden).map(x => ({ id: x.id, name: x.name, limit: funds.get(x.id).limit, was: funds.get(x.id).limit, given: funds.get(x.id).set && !funds.get(x.id).limit, spent: funds.get(x.id).spent, alert: x.alert ?? 80, rule: x.rule ?? 'remind', custom: !stock.has(x.id) }));
   limits = { items, open: open || items.find(x => x.limit && x.spent >= x.limit * x.alert / 100)?.id || items[0]?.id, saved: false, touched: false };
 }
 function limitsScreen() { if (!limits) openLimits(); view.innerHTML = v.limitsScreen(limits.items, b.planOf(store.get(), thisPeriod()), limits.open, limits.saved); }
@@ -314,8 +317,9 @@ async function fetchInbox() {
 async function giveFile(name, text, type) {
   const file = new File([text], name, { type });
   if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) {
+    away = true;
     try { await navigator.share({ files: [file] }); return true; }
-    catch (e) { if (e.name === 'AbortError') return false; }
+    catch (e) { if (e.name === 'AbortError') return false; } finally { away = false; }
   }
   const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(file), download: name });
   document.body.append(a); a.click(); a.remove();
@@ -408,7 +412,7 @@ const actions = {
   'add-to': el => { location.hash = 'them'; draft = blank({ cat: el.dataset.cat }); },
   // Báo cáo, Giao dịch
   period: el => { period = c.shiftMonth(period, Number(el.dataset.by)); render(); },
-  'open-fund': el => { if (period === thisPeriod() && store.get().categories.some(x => x.id === el.dataset.id)) location.hash = 'quy-' + encodeURIComponent(el.dataset.id); else actions['open-cat']({ dataset: { cat: el.dataset.id } }); },
+  'open-fund': el => { if (period === thisPeriod() && store.get().categories.some(x => x.id === el.dataset.id)) location.hash = 'quy-' + v.inLink(el.dataset.id); else actions['open-cat']({ dataset: { cat: el.dataset.id } }); },
   'open-cat': el => { filter = { text: '', cat: el.dataset.cat }; location.hash = 'giao-dich'; },
   only: el => { filter.cat = el.dataset.cat; for (const x of view.querySelectorAll('.tab')) x.setAttribute('aria-pressed', x === el); historyList(); },
   more: () => { shownDays += 60; historyList(); },
@@ -493,11 +497,13 @@ document.addEventListener('keydown', e => {              // a real keyboard work
 });
 addEventListener('hashchange', () => { arrive(); view.focus({ preventScroll: true }); });
 addEventListener('storage', e => { if (e.key === KEY) { store.reload(); render(); } });
+addEventListener('pageshow', () => { away = false; });
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; if (where().name === 'tong-quan') render(); });
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => store && render());
 let lastDay = today();
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return closeScanner();
+  away = false;
   if (!draft.id && !draft.entry) draft.date = null;      // coming back later means today again
   if (lastDay !== today()) { lastDay = today(); period = ''; cal = { month: '', day: '' }; }
   if (!sheet.open && !document.activeElement?.matches('input')) render();
@@ -507,29 +513,11 @@ document.addEventListener('visibilitychange', () => {
 try { store = createStore(localStorage); } catch { /* storage is blocked */ }
 if (store) {
   arrive();
-  let updated = false;
-  try { updated = !!sessionStorage.getItem('updated'); sessionStorage.removeItem('updated'); } catch { /* only the message is lost */ }
-  if (updated) say('App đã lên bản mới.');
+  if (justUpdated()) say('App đã lên bản mới.');
   else if (store.get().autoScan && where().name === 'tong-quan' && !store.get().expenses.some(e => e.id === store.get().pending || e.ask)) { go('them'); openScanner(); }
   fetchInbox();
   addEventListener('online', fetchInbox);
 }
 else view.innerHTML = '<div class="empty"><p>Trình duyệt đang chặn việc lưu dữ liệu nên app không chạy được. Hãy tắt chế độ ẩn danh hoặc cho phép trang này lưu dữ liệu, rồi mở lại.</p></div>';
-
-/* ---- a new version: fetched in the background, shown as soon as nothing can get lost ---- */
-if ('serviceWorker' in navigator) {
-  const sw = navigator.serviceWorker;
-  let running = !!sw.controller, waiting = 0;            // no controller yet: this is the first install, not an update
-  const idle = () => ['tong-quan', 'giao-dich', 'bao-cao', 'quy', 'lich'].includes(where().name) && !document.hidden && !sheet.open && !scanner.open && !fetching && !(toastAction && toast.classList.contains('show')) && !document.activeElement?.matches('input, select');
-  if (store) sw.addEventListener('controllerchange', () => {
-    if (!running) { running = true; return; }
-    waiting ||= setInterval(() => {
-      if (!idle()) return;
-      clearInterval(waiting);
-      try { sessionStorage.setItem('updated', '1'); } catch { /* only the message is lost */ }
-      location.reload();
-    }, 1000);
-  });
-  // An iPhone keeps the app open for days, so it also looks each time the app comes back.
-  sw.register('sw.js').then(reg => document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); })).catch(() => {});
-}
+// Read-only screens may reload into a new version; the others hold something that is not saved yet.
+if (store) keepFresh(() => ['tong-quan', 'giao-dich', 'bao-cao', 'quy', 'lich'].includes(where().name) && !sheet.open && !scanner.open && !fetching && !away && !(toastAction && toast.classList.contains('show')));
