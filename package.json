@@ -1,0 +1,16 @@
+{
+  "name": "chi-tieu",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Sổ chi tiêu cá nhân chạy trên điện thoại",
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/core.test.js test/store.test.js test/shell.test.js",
+    "e2e": "node test/e2e.mjs",
+    "start": "node tools/serve.mjs",
+    "build": "node tools/build.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.66.1"
+  }
+}

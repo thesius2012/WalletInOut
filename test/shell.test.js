@@ -1,0 +1,28 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { build } from '../tools/build.mjs';
+
+const app = path.join(import.meta.dirname, '..', 'app');
+const list = (dir, base = '') => fs.readdirSync(dir, { withFileTypes: true }).flatMap(e => e.isDirectory() ? list(path.join(dir, e.name), base + e.name + '/') : [base + e.name]);
+const shell = text => JSON.parse(text.match(/const FILES = (\[[^\]]*\])/)[1].replace(/'/g, '"').replace(/,\s*\]/, ']'));
+
+test('the offline copy holds every file the app needs, and no missing one', () => {
+  const need = list(app).filter(f => f !== 'sw.js' && !f.endsWith('.txt')).sort();
+  assert.deepEqual(shell(fs.readFileSync(path.join(app, 'sw.js'), 'utf8')).filter(f => f !== './').sort(), need);
+});
+test('a build stamps a version that changes only with the content', () => {
+  const out = fs.mkdtempSync(path.join(import.meta.dirname, '..', 'dist-test-'));
+  try {
+    const one = build(out), two = build(out);
+    assert.equal(one, two);
+    const sw = fs.readFileSync(path.join(out, 'sw.js'), 'utf8');
+    assert.ok(sw.includes(one) && !sw.includes('__VERSION__'));
+    assert.ok(fs.existsSync(path.join(out, '.nojekyll')));
+  } finally { fs.rmSync(out, { recursive: true, force: true }); }
+});
+test('nothing is loaded from another site', () => {
+  for (const f of list(app).filter(f => /\.(html|css|js|webmanifest)$/.test(f)))
+    assert.doesNotMatch(fs.readFileSync(path.join(app, f), 'utf8').replaceAll('http://www.w3.org/2000/svg', ''), /https?:\/\//, f);
+});
