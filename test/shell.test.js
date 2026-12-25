@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { INBOX } from '../app/inbox.js';
+import { FUND } from '../app/fund-link.js';
 import { refusal } from '../inbox/src/receipt.js';
 import { build } from '../tools/build.mjs';
 
@@ -24,9 +25,9 @@ test('a build stamps a version that changes only with the content', () => {
     assert.ok(fs.existsSync(path.join(out, '.nojekyll')));
   } finally { fs.rmSync(out, { recursive: true, force: true }); }
 });
-test('nothing points to another site, except the bank app link and the inbox', () => {
+test('nothing points to another site, except the bank app link, the inbox and the shared fund', () => {
   for (const f of list(app).filter(f => f !== 'jsqr.js' && /\.(html|css|js|webmanifest)$/.test(f)))
-    assert.doesNotMatch(fs.readFileSync(path.join(app, f), 'utf8').replaceAll('http://www.w3.org/2000/svg', '').replace('https://dl.vietqr.io/pay?', '').replace(`INBOX = '${INBOX}'`, '').replace(`connect-src 'self' ${INBOX};`, ''), /https?:\/\//, f);
+    assert.doesNotMatch(fs.readFileSync(path.join(app, f), 'utf8').replaceAll('http://www.w3.org/2000/svg', '').replace('https://dl.vietqr.io/pay?', '').replace(`INBOX = '${INBOX}'`, '').replace(`FUND = '${FUND}'`, '').replace(`connect-src 'self' ${INBOX};`, ''), /https?:\/\//, f);
 });
 test('the guide explains every message the phone can show', () => {
   const guide = fs.readFileSync(path.join(app, 'huong-dan.html'), 'utf8'), worker = fs.readFileSync(path.join(app, '..', 'inbox', 'src', 'worker.js'), 'utf8');

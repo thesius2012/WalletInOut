@@ -141,6 +141,14 @@ await step('small phone and dark mode', async () => {
   const sum = await q.locator('.sum').boundingBox(), win = await q.locator('.window').boundingBox(); assert.ok(sum.x + sum.width <= win.x - 4, 'the sum runs into the window'); await shot(q, '11-small-dark');
   await q.locator('.save').tap(); await tab(q, 'Tháng'); await shot(q, '12-month-dark'); await q.context().close();
 });
+await step('the button to the shared fund shows only for who has one, and opens it', async () => {
+  const key = 'a1'.repeat(16), link = `https://quy-di-cho.chi-tieu-hop-thu.workers.dev/?quy=${key}`, q = await open({ viewport: { width: 320, height: 568 } }), fund = q.locator('#fund');
+  await q.context().route('https://quy-di-cho.**', r => r.fulfill({ contentType: 'text/html', body: 'quỹ' })); assert.equal(await fund.isVisible(), false);
+  await tab(q, 'Cài đặt'); await q.locator('[data-do=fund-on]').tap(); await q.locator('[name=link]').fill('https://example.com/?quy=' + key); await q.locator('dialog [type=submit]').tap(); await toast(q, 'không phải link mời');
+  await q.locator('[name=link]').fill('Vào Quỹ đi chợ chung nè: ' + link); await q.locator('dialog [type=submit]').tap(); await toast(q, 'Đã thêm nút Quỹ'); await tab(q, 'Ghi'); await fits(q, 'five tabs'); await reachable(q, 'five tabs'); await q.waitForTimeout(3300); await shot(q, '15-fund');
+  await q.reload(); const popup = q.context().waitForEvent('page'); await fund.tap(); const other = await popup; await other.waitForLoadState(); assert.equal(other.url(), link); await other.close();
+  await tab(q, 'Cài đặt'); await q.locator('[data-do=fund-off]').tap(); await toast(q, 'Đã bỏ nút'); assert.equal(await fund.isVisible(), false); await q.locator('#toast button').tap(); await fund.waitFor(); await q.context().close();
+});
 await step('an iPhone in Safari and a page inside Zalo get told first', async () => {
   const ios = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
   let q = await open({ userAgent: ios }); assert.match(await q.locator('.notice').textContent(), /Cài app trước khi ghi/); await shot(q, '13-iphone'); await q.context().close();

@@ -2,6 +2,7 @@
 import * as c from './core.js';
 import { createStore, KEY } from './store.js';
 import { INBOX, closeBox, markDone, newKey, openBox, sendAddress, waitingItems } from './inbox.js';
+import { fundLink, readInvite } from './fund-link.js';
 import { payApps, payLink, readQr } from './pay.js';
 
 const $ = (q, root = document) => root.querySelector(q);
@@ -235,6 +236,8 @@ function settingsScreen() {
       <label class="block"><span>App để trả tiền</span>${appSelect()}</label>
       <label class="check"><input type="checkbox" id="auto-scan" ${s.autoScan ? 'checked' : ''}> Mở app là quét luôn</label></section>
     ${inboxSection(s)}
+    <section class="block"><h2>Quỹ đi chợ chung</h2><p class="muted">${s.fundKey ? 'Bấm Quỹ ở thanh dưới để mở quỹ của nhóm. Khoản chi trong sổ này không ai trong nhóm thấy.' : 'Nhóm bạn có quỹ đi chợ thì dán link mời vào đây để có nút mở quỹ ở thanh dưới.'}</p>
+      <div><button class="btn" data-do="${s.fundKey ? 'fund-off">Bỏ nút Quỹ' : 'fund-on">Thêm nút Quỹ'}</button></div></section>
     <section class="block"><h2>Danh mục</h2><div class="list">${s.categories.map(x => `<button class="item" data-do="category" data-id="${esc(x.id)}"><i aria-hidden="true">${esc(x.icon)}</i><span>${esc(x.name)}</span><span class="muted">${x.hidden ? 'Đang ẩn' : 'Sửa'}</span></button>`).join('')}</div>
       <div><button class="btn" data-do="category" data-id="">Thêm danh mục</button></div></section>
     <section class="block"><h2>Sao lưu</h2><p class="muted">Dữ liệu chỉ nằm trên máy này. Mất máy, xóa app hoặc xóa dữ liệu trình duyệt là mất hết. Hãy cất file sao lưu vào Zalo, Drive hoặc iCloud.</p>
@@ -258,6 +261,14 @@ function budgetSheet() {
   });
   const input = $('input', sheet), tell = () => { input.value = digits(input.value); $('#reads').textContent = Number(input.value) ? `= ${c.formatVnd(input.value * 1000)}` : 'Để trống là không đặt ngân sách.'; };
   input.oninput = tell; tell();
+}
+function fundSheet() {
+  openSheet('Thêm nút Quỹ', `<label>Link mời của nhóm<input class="field" name="link" autocomplete="off" required placeholder="Dán link vào đây"></label><p class="muted">Lấy link trong app Quỹ đi chợ: Cài đặt, Chép link.</p>`, f => {
+    const fundKey = readInvite(f.get('link'));
+    if (!fundKey) { say('Đây không phải link mời của Quỹ đi chợ. Chép lại cả link rồi dán.', { bad: true }); return false; }
+    if (!commit(s => ({ ...s, fundKey }))) return false;
+    render(); say('Đã thêm nút Quỹ ở thanh dưới.');
+  });
 }
 function categorySheet(id) {
   const old = store.get().categories.find(x => x.id === id);
@@ -346,6 +357,8 @@ const here = () => Object.hasOwn(screens, location.hash.slice(1)) ? location.has
 const go = name => { if (here() === name) render(); else location.hash = name; };
 function render() {
   for (const a of document.querySelectorAll('nav a')) a.hash === '#' + here() ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
+  const { fundKey } = store.get(), fund = $('#fund');
+  fund.hidden = !fundKey; if (fundKey) fund.href = fundLink(fundKey); else fund.removeAttribute('href');
   screens[here()]();
 }
 const actions = {
@@ -360,7 +373,8 @@ const actions = {
   unpaid: el => { const { id } = el.dataset; if (commit(s => ({ ...s, pending: s.pending === id ? '' : s.pending, expenses: s.expenses.filter(e => e.id !== id) }))) { render(); say('Đã bỏ khoản này.'); } },
   'inbox-on': inboxOn, 'inbox-off': inboxOff,
   'inbox-copy': async () => { try { await navigator.clipboard.writeText(await sendAddress(store.get().inboxKey)); say('Đã chép link. Dán vào tác vụ Lấy nội dung của URL.'); } catch { say('Không chép được link. Thử lại lần nữa.', { bad: true }); } },
-  budget: budgetSheet,
+  budget: budgetSheet, 'fund-on': fundSheet,
+  'fund-off': () => { const { fundKey } = store.get(); if (commit(s => ({ ...s, fundKey: '' }))) { render(); say('Đã bỏ nút Quỹ. Quỹ của nhóm vẫn còn.', { label: 'Hoàn tác', action: () => { if (commit(s => ({ ...s, fundKey }))) render(); } }); } },
   cancel: () => { draft = blank(); go('lichsu'); },
   snooze: () => { if (commit(s => ({ ...s, snoozeUntil: Date.now() + 7 * 86400000 }))) render(); },
   install: async () => { const p = installPrompt; installPrompt = null; await p?.prompt(); render(); },

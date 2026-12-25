@@ -34,6 +34,7 @@ node tools/publish.mjs https://thesius2012@github.com/thesius2012/WalletInOut.gi
 ```
 
 `app/pay.js` đọc mã VietQR, `app/banks.js` là danh sách ngân hàng (làm mới bằng `node tools/update-banks.mjs`).
+`app/fund-link.js` là nút mở Quỹ đi chợ (chỉ hiện khi đã dán link mời trong Cài đặt).
 `app/core.js` là quy tắc, `app/store.js` là lưu trữ, `app/app.js` là màn hình.
 Thêm file vào `app/` thì thêm vào danh sách trong `app/sw.js` (test sẽ nhắc).
 Thiết kế: [docs/2026-12-25-chi-tieu-design.md](docs/2026-12-25-chi-tieu-design.md).
