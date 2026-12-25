@@ -278,7 +278,7 @@ function categorySheet(id) {
 /* ---- hộp thư: payments the iPhone shortcut read from the MoMo screen ---- */
 function inboxSection(s) {
   if (!INBOX) return '';
-  if (!s.inboxKey) return `<section class="block"><h2>Tự ghi từ MoMo</h2><p class="muted">Trả bằng MoMo xong, gõ 2 lần vào lưng iPhone là khoản chi tự vào sổ. Số tiền và nơi nhận đi qua một hộp thư trên mạng, app lấy về thì hộp thư xóa.</p><div><button class="btn" data-do="inbox-on">Bật tự ghi</button></div></section>`;
+  if (!s.inboxKey) return `<section class="block"><h2>Tự ghi từ MoMo</h2><p class="muted">Trả bằng MoMo xong, gõ 2 lần vào lưng iPhone là khoản chi tự vào sổ. Chữ trên màn hình được gửi tới hộp thư trên mạng. Hộp thư chỉ giữ số tiền, nơi nhận và giờ, app lấy về thì xóa.</p><div><button class="btn" data-do="inbox-on">Bật tự ghi</button></div></section>`;
   return `<section class="block"><h2>Tự ghi từ MoMo</h2><p class="muted">Đang bật. Chép link, rồi làm theo hướng dẫn để cài trên iPhone. Chỉ cần cài một lần.</p>
     <div class="actions"><button class="btn main" data-do="inbox-copy">Chép link</button><a class="btn" href="huong-dan.html#momo">Xem hướng dẫn</a><button class="btn" data-do="inbox-off">Tắt tự ghi</button></div></section>`;
 }
@@ -328,16 +328,21 @@ async function backup() {                                // .txt, since phones r
   if (commit(s => ({ ...s, backupAt: Date.now() }))) { render(); say('Đã tạo file sao lưu. Nhớ cất ở nơi khác máy này.'); }
 }
 async function restore(file) {
+  const before = store.get();
   let found, added;
   try { found = c.readBackup(await file.text()); }
   catch (e) { return say(e.message, { bad: true }); }
   if (!commit(s => { const r = c.mergeBackup(s, found); added = r.added; return r.state; })) return;
-  render(); say(added ? `Đã khôi phục ${added} khoản chi.` : 'Mọi khoản trong file đã có sẵn trên máy.');
+  render(); if (!added) return say('Mọi khoản trong file đã có sẵn trên máy.');
+  const kept = new Set(before.expenses.map(e => e.id)), came = new Set(found.expenses.map(e => e.id).filter(id => !kept.has(id)));
+  say(`Đã khôi phục ${added} khoản chi.`, { label: 'Hoàn tác', action: () => {
+    if (commit(s => ({ ...s, expenses: s.expenses.filter(e => !came.has(e.id)), categories: before.categories, budget: before.budget }))) { render(); say('Đã bỏ các khoản vừa khôi phục.'); }
+  } });
 }
 
 /* ---- moving around ---- */
 const screens = { ghi: recordScreen, thang: monthScreen, lichsu: historyScreen, caidat: settingsScreen };
-const here = () => location.hash.slice(1) in screens ? location.hash.slice(1) : 'ghi';
+const here = () => Object.hasOwn(screens, location.hash.slice(1)) ? location.hash.slice(1) : 'ghi';
 const go = name => { if (here() === name) render(); else location.hash = name; };
 function render() {
   for (const a of document.querySelectorAll('nav a')) a.hash === '#' + here() ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');

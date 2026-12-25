@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { INBOX } from '../app/inbox.js';
 import { refusal } from '../inbox/src/receipt.js';
 import { build } from '../tools/build.mjs';
 
@@ -25,10 +26,17 @@ test('a build stamps a version that changes only with the content', () => {
 });
 test('nothing points to another site, except the bank app link and the inbox', () => {
   for (const f of list(app).filter(f => f !== 'jsqr.js' && /\.(html|css|js|webmanifest)$/.test(f)))
-    assert.doesNotMatch(fs.readFileSync(path.join(app, f), 'utf8').replaceAll('http://www.w3.org/2000/svg', '').replace('https://dl.vietqr.io/pay?', '').replace("INBOX = 'https://chi-tieu-hop-thu.chi-tieu-hop-thu.workers.dev'", ''), /https?:\/\//, f);
+    assert.doesNotMatch(fs.readFileSync(path.join(app, f), 'utf8').replaceAll('http://www.w3.org/2000/svg', '').replace('https://dl.vietqr.io/pay?', '').replace(`INBOX = '${INBOX}'`, '').replace(`connect-src 'self' ${INBOX};`, ''), /https?:\/\//, f);
 });
 test('the guide explains every message the phone can show', () => {
   const guide = fs.readFileSync(path.join(app, 'huong-dan.html'), 'utf8'), worker = fs.readFileSync(path.join(app, '..', 'inbox', 'src', 'worker.js'), 'utf8');
   for (const text of ['', 'x', 'thành công']) assert.ok(guide.includes(refusal(text).split(/\.| trên màn hình/)[0]), refusal(text));
   assert.ok(worker.includes('Hộp thư này không còn') && guide.includes('Hộp thư này không còn'));
+});
+test('every page has a content security policy, and only the app may reach the inbox', () => {
+  for (const f of list(app).filter(f => f.endsWith('.html'))) {
+    const policy = fs.readFileSync(path.join(app, f), 'utf8').match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)?.[1] ?? '';
+    assert.match(policy, /^default-src 'none';/, f); assert.doesNotMatch(policy, /script-src[^;]*(unsafe|\*|http)/, f);
+    assert.equal(policy.includes(INBOX), f === 'index.html', f);
+  }
 });

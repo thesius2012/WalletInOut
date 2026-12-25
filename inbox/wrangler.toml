@@ -8,6 +8,16 @@ send_metrics = false
 [observability]
 enabled = false
 
+# Removes what nobody fetched for 60 days.
+[triggers]
+crons = ["17 19 * * *"]
+
+# New boxes for one internet address.
+[[ratelimits]]
+name = "NEW_BOX"
+namespace_id = "1001"
+simple = { limit = 10, period = 60 }
+
 [[d1_databases]]
 binding = "DB"
 database_name = "chi-tieu"

@@ -15,8 +15,8 @@ const paid = all => /thanh cong/.test(all) && !/(khong|chua) thanh cong|that bai
 export function wordsOf(body) {
   let data;
   try { data = JSON.parse(body); } catch { return body; }
-  const words = v => typeof v === 'string' ? [v] : v && typeof v === 'object' ? Object.values(v).flatMap(words) : [];
-  return words(data).join('\n');
+  const words = (v, deep) => typeof v === 'string' ? [v] : v && typeof v === 'object' && deep < 4 ? Object.values(v).flatMap(x => words(x, deep + 1)) : [];
+  return words(data, 0).join('\n');
 }
 // What to tell a person whose screen could not be read.
 export function refusal(text) {
@@ -36,7 +36,7 @@ export function readReceipt(text) {
     if (!OTHER.test(about)) sums.push({ amount: Number(hit[1].replace(/[.,]/g, '')), total: TOTAL.test(about) });
   });
   const best = sums.find(s => s.total) ?? sums[0];
-  if (!best?.amount) return null;
+  if (!best?.amount || best.amount >= 1e9) return null;      // a sum that large was misread, or made up
   let place = '';
   for (let i = 0; i < lines.length && !place; i++) {
     const hit = lines[i].match(SHOP) ?? lines[i].match(SHORT);
@@ -44,5 +44,6 @@ export function readReceipt(text) {
     const rest = raw[i].split(' ').slice(hit[1].split(' ').length).join(' ').replace(/^:\s*/, ''), next = lines[i + 1] ?? '';
     place = rest || (moneyIn(next) || SHOP.test(next) || SHORT.test(next) ? '' : raw[i + 1] ?? '');
   }
+  if (MONEY.test(plain(place))) place = '';                // the line also held money, perhaps the balance
   return { amount: best.amount, place: place.slice(0, 80) };
 }

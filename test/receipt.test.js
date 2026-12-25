@@ -50,3 +50,13 @@ test('a refusal says which part went wrong', () => {
   assert.match(refusal('Xác nhận\n45.000đ'), /thành công/);
   assert.match(refusal('Giao dịch thành công'), /số tiền/);
 });
+test('an absurd sum is refused, not stored', () => {
+  for (const s of ['999.999.999.999.999đ', '1.000.000.000đ', '1' + '.999'.repeat(200) + 'đ']) assert.equal(readReceipt('Thành công\n' + s), null, s.slice(0, 24));
+  assert.equal(readReceipt('Thành công\n999.999.999đ').amount, 999999999);
+});
+test('a balance read on the line of the shop is not kept as its name', () => {
+  assert.equal(readReceipt('Thành công\n45.000đ\nCửa hàng: Phở Hòa Số dư ví 1.250.000đ').place, '');
+});
+test('deeply nested input is no words, and no crash', () => {
+  assert.equal(wordsOf('['.repeat(9000) + '"a"' + ']'.repeat(9000)), '');
+});

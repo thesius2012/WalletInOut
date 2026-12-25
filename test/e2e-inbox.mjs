@@ -4,12 +4,14 @@ import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright-core';
+import { INBOX } from '../app/inbox.js';
 import { build } from '../tools/build.mjs';
 import { serve } from '../tools/serve.mjs';
 
 const root = path.join(import.meta.dirname, '..'), dist = path.join(root, 'dist-inbox'), shots = path.join(root, 'shots'), inbox = path.join(root, 'inbox'), api = 'http://localhost:8788', url = 'http://localhost:5183/';
 build(dist); fs.mkdirSync(shots, { recursive: true });
 const file = path.join(dist, 'inbox.js'); fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/export const INBOX = '[^']*'/, `export const INBOX = '${api}'`));
+const page = path.join(dist, 'index.html'); fs.writeFileSync(page, fs.readFileSync(page, 'utf8').replace(INBOX, api));
 const cli = path.join(inbox, 'node_modules', 'wrangler', 'bin', 'wrangler.js');
 execFileSync(process.execPath, [cli, 'd1', 'migrations', 'apply', 'chi-tieu', '--local'], { cwd: inbox, stdio: 'ignore', env: { ...process.env, CI: '1' } });
 const service = spawn(process.execPath, [cli, 'dev', '--local', '--port', '8788'], { cwd: inbox, stdio: 'ignore', env: { ...process.env, CI: '1' } });

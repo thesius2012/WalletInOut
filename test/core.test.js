@@ -197,3 +197,11 @@ test('the same payment never comes in twice, also after it was thrown out', () =
 test('the inbox key never enters a backup', () => {
   assert.doesNotMatch(c.makeBackup({ ...c.emptyState(), inboxKey: 'secret' }), /secret|inboxKey/);
 });
+test('a sum that a backup would refuse never gets into the book', () => {
+  const s = c.takeItems(c.emptyState(), [{ id: 1, amount: 1e21, place: 'A', at: 1 }, { id: 2, amount: 1.5, place: 'A', at: 1 }, { id: 3, amount: 5000, place: 'A', at: 1 }]);
+  assert.equal(s.added, 1); assert.equal(c.readBackup(c.makeBackup(s.state)).expenses.length, 1);
+});
+test('a backup that hides every category leaves them all visible', () => {
+  const empty = c.emptyState(), file = { ...empty, categories: empty.categories.map(x => ({ ...x, hidden: true })) };
+  assert.ok(c.mergeBackup(empty, file).state.categories.every(x => !x.hidden));
+});
