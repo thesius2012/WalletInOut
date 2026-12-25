@@ -22,7 +22,7 @@ test('a build stamps a version that changes only with the content', () => {
     assert.ok(fs.existsSync(path.join(out, '.nojekyll')));
   } finally { fs.rmSync(out, { recursive: true, force: true }); }
 });
-test('nothing is loaded from another site', () => {
-  for (const f of list(app).filter(f => /\.(html|css|js|webmanifest)$/.test(f)))
-    assert.doesNotMatch(fs.readFileSync(path.join(app, f), 'utf8').replaceAll('http://www.w3.org/2000/svg', ''), /https?:\/\//, f);
+test('nothing points to another site, except the link that opens a bank app', () => {
+  for (const f of list(app).filter(f => f !== 'jsqr.js' && /\.(html|css|js|webmanifest)$/.test(f)))
+    assert.doesNotMatch(fs.readFileSync(path.join(app, f), 'utf8').replaceAll('http://www.w3.org/2000/svg', '').replace('https://dl.vietqr.io/pay?', ''), /https?:\/\//, f);
 });

@@ -36,6 +36,18 @@ Màu theo tờ tiền polymer: thẻ số tiền đổi màu theo mệnh giá l�
 (10 vàng nâu, 20 xanh dương, 50 hồng, 100 xanh lá, 200 đỏ cam, 500 xanh ngọc). Gõ nhầm một số 0
 là thấy khác màu ngay. Danh mục đang chọn hiện trong "cửa sổ trong" của tờ tiền.
 
+## Quét QR rồi trả
+
+Ghi trước, trả sau: quét VietQR, chọn danh mục, lưu, rồi mở app ngân hàng với thông tin điền sẵn. Không đọc
+được giao dịch hay thông báo của app khác trên iPhone, nên đây là lúc duy nhất app biết khoản chi.
+
+- Mã sai mã kiểm (CRC) bị từ chối, để không chuyển nhầm người.
+- App hỏi lại "Đã trả chưa?" ở lần mở sau, vì ngân hàng không báo kết quả về.
+- Dùng link miễn phí `dl.vietqr.io` của Casso. Họ ghi nhận tài khoản nhận, số tiền, nội dung và địa chỉ IP.
+  Chỉ gửi nội dung có sẵn trong mã, không gửi danh mục hay ghi chú. Điều khoản cấm script truy cập
+  trang này, nên test luôn dùng trang giả. Điều khoản: https://dl.vietqr.io/term
+- Đọc mã bằng jsQR (Apache 2.0) ngay trên máy.
+
 ## Chưa làm
 
 Thu nhập, nhiều ví, khoản định kỳ, chụp hóa đơn, đồng bộ, dùng chung.

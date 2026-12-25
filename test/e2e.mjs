@@ -96,7 +96,7 @@ await p.evaluate(() => {
 });
 await p.reload();
 await step('a budget is set and explained', async () => {
-  await tab(p, 'Cài đặt'); await p.locator('[data-do="budget"]').tap(); await p.locator('dialog input').fill('8000');
+  await tab(p, 'Cài đặt'); await p.locator('[data-do="budget"]').tap(); await p.locator('#sheet input').fill('8000');
   assert.equal(await p.locator('#reads').textContent(), '= 8.000.000đ'); await shot(p, '05-budget');
   await p.locator('dialog [type=submit]').tap(); await toast(p, 'Đã đặt ngân sách 8.000.000đ'); await fits(p, 'settings'); await shot(p, '06-settings');
 });

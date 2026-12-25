@@ -5,12 +5,14 @@
   "description": "Sổ chi tiêu cá nhân chạy trên điện thoại",
   "type": "module",
   "scripts": {
-    "test": "node --test test/core.test.js test/store.test.js test/shell.test.js",
+    "test": "node --test test/core.test.js test/store.test.js test/shell.test.js test/pay.test.js",
     "e2e": "node test/e2e.mjs",
+    "e2e:pay": "node test/e2e-pay.mjs",
     "start": "node tools/serve.mjs",
     "build": "node tools/build.mjs"
   },
   "devDependencies": {
+    "jsqr": "^1.4.0",
     "playwright-core": "^1.66.1"
   }
 }
