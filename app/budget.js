@@ -30,22 +30,24 @@ export function limitOf(state, p, cat) {
 }
 const add = list => list.reduce((n, e) => n + e.amount, 0);
 const inside = (state, { from, to }) => state.expenses.filter(e => e.date >= from && e.date <= to);
-const judge = (limit, spent, alert) => !limit ? 'none' : spent > limit ? 'over' : spent && spent >= limit * alert / 100 ? 'near' : 'ok';
+// A fund that gave all its money to others has a limit of 0, which is not the same as none.
+const isSet = (state, p, cat, limit) => limit > 0 || (own(planOf(state, p).limits, cat) > 0 && state.categories.some(c => c.id === cat && !c.hidden));
+const judge = (set, limit, spent, alert) => !set ? 'none' : spent > limit ? 'over' : spent && spent >= limit * alert / 100 ? 'near' : 'ok';
 export function fundsOf(state, p, range = rangeOf(p, state.startDay)) {
   const list = inside(state, range), known = new Set(state.categories.map(c => c.id)), stray = [...new Set(list.map(e => e.cat))].filter(id => !known.has(id)).map(id => ({ id, name: 'Không rõ', hidden: true }));
   return [...state.categories, ...stray].map(c => {
-    const limit = limitOf(state, p, c.id), spent = add(list.filter(e => e.cat === c.id)), alert = c.alert ?? 80;
-    return { id: c.id, name: c.name, hidden: !!c.hidden, alert, rule: c.rule ?? 'remind', limit, spent, left: limit - spent, state: judge(limit, spent, alert) };
+    const limit = limitOf(state, p, c.id), set = isSet(state, p, c.id, limit), spent = add(list.filter(e => e.cat === c.id)), alert = c.alert ?? 80;
+    return { id: c.id, name: c.name, hidden: !!c.hidden, alert, rule: c.rule ?? 'remind', set, limit, spent, left: limit - spent, state: judge(set, limit, spent, alert) };
   }).filter(f => !f.hidden || f.spent);
 }
 // The fund of an expense as it will be once that expense is written. An expense that is being edited does not count twice.
 export function after(state, { id, cat, amount, date }) {
-  const p = periodOf(date, state.startDay), limit = limitOf(state, p, cat), alert = state.categories.find(c => c.id === cat)?.alert ?? 80;
+  const p = periodOf(date, state.startDay), limit = limitOf(state, p, cat), set = isSet(state, p, cat, limit), alert = state.categories.find(c => c.id === cat)?.alert ?? 80;
   const spent = amount + add(inside(state, rangeOf(p, state.startDay)).filter(e => e.cat === cat && e.id !== id));
-  return { limit, spent, left: limit - spent, state: judge(limit, spent, alert) };
+  return { set, limit, spent, left: limit - spent, state: judge(set, limit, spent, alert) };
 }
 export function overview(state, today) {
-  const p = periodOf(today, state.startDay), range = rangeOf(p, state.startDay), funds = fundsOf(state, p), { income, save } = planOf(state, p), limited = funds.filter(f => f.limit), spent = add(inside(state, range));
+  const p = periodOf(today, state.startDay), range = rangeOf(p, state.startDay), funds = fundsOf(state, p), { income, save } = planOf(state, p), limited = funds.filter(f => f.set), spent = add(inside(state, range));
   const left = income ? income - save - spent : limited.length ? limited.reduce((n, f) => n + f.left, 0) : null, daysLeft = daysBetween(today, range.to) + 1;
   return { p, ...range, funds, spent, left, daysLeft, perDay: left > 0 ? Math.floor(left / daysLeft / 1000) * 1000 : 0, over: limited.filter(f => f.state === 'over'), planned: limited.length > 0 };
 }
@@ -65,7 +67,9 @@ export function cover(state, p, from, to, amount) {
 export function setStart(state, startDay, today) {
   const old = periodOf(today, state.startDay), next = periodOf(today, startDay), { [old]: moved, ...moves } = state.moves;
   if (old === next || !Object.keys(state.plans).length) return { ...state, startDay };
-  return { ...state, startDay, plans: { ...state.plans, [next]: planOf(state, old) }, moves: moved ? { ...moves, [next]: moved } : moves };
+  // A plan that was already made for the coming period stays the plan of the coming period.
+  const coming = next > old && state.plans[next], after = shiftMonth(next, 1);
+  return { ...state, startDay, plans: { ...(coming ? { [after]: coming } : {}), ...state.plans, [next]: planOf(state, old) }, moves: moved ? { ...moves, [next]: moved } : moves };
 }
 
 /* ---- report, calendar, reminders ---- */
@@ -77,7 +81,7 @@ export function weeksOf(state, p, today, cat) {
 export function report(state, p, today) {
   const { from, to } = rangeOf(p, state.startDay), running = today >= from && today <= to, last = rangeOf(shiftMonth(p, -1), state.startDay), same = shiftDay(last.from, daysBetween(from, today));
   return {
-    from, to: running ? today : to, running, total: add(inside(state, { from, to })), weeks: weeksOf(state, p, today), funds: fundsOf(state, p).filter(f => f.limit || f.spent).sort((a, z) => z.spent - a.spent),
+    from, to: running ? today : to, running, total: add(inside(state, { from, to })), weeks: weeksOf(state, p, today), funds: fundsOf(state, p).filter(f => f.set || f.spent).sort((a, z) => z.spent - a.spent),
     before: add(inside(state, { from: last.from, to: running && same < last.to ? same : last.to })),
   };
 }

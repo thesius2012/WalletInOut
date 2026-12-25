@@ -1,6 +1,6 @@
 // The shared fund: every phone sends its changes here and gets those of the others. The pages of the app are served from the same address.
 // Whoever has the key of a fund can read and change it. Only a hash of the key is kept.
-const LONGEST = 64000, PARCEL = 50, MOST = 20000;
+const LONGEST = 64000, PARCEL = 50, MOST = 10000;      // a phone keeps the whole fund, and has room for about this much
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } });
 
 async function fundOf(req) {
@@ -16,6 +16,8 @@ async function bodyOf(req) {
   for await (const part of req.body ?? []) { size += part.length; if (size > LONGEST) return null; parts.push(part); }
   return new TextDecoder().decode(await new Blob(parts).arrayBuffer());
 }
+// One home with IPv6 has endless addresses, so its network counts.
+const sender = req => { const ip = req.headers.get('cf-connecting-ip') ?? ''; return ip.includes(':') ? ip.split('::')[0].split(':').slice(0, 4).join(':') : ip; };
 const count = (v, most = Number.MAX_SAFE_INTEGER) => Number.isSafeInteger(v) && v >= 0 && v <= most;
 const isDay = v => { const m = typeof v === 'string' && v.match(/^(2[01]\d\d)-(\d\d)-(\d\d)$/); return !!m && new Date(Date.UTC(m[1], m[2] - 1, m[3])).toISOString().startsWith(v); };
 const isId = v => typeof v === 'string' && /^[0-9a-f]{16}$/.test(v);
@@ -32,7 +34,7 @@ async function sync(req, env, fund) {
   try { ({ since, entries } = JSON.parse(text)); } catch { /* refused below */ }
   if (!count(since) || !Array.isArray(entries) || entries.length > PARCEL || !entries.every(fits) || new Set(entries.map(e => e.id)).size !== entries.length) return json({ error: 'bad entries' }, 400);
   if (!await env.DB.prepare('SELECT 1 FROM funds WHERE fund = ?').bind(fund).first()) return json({ error: 'no fund' }, 404);
-  const sent = JSON.stringify(entries);
+  const sent = JSON.stringify(entries.map(({ id, kind, amount, who, note, date, at, gone, base }) => ({ id, kind, amount, who, note, date, at, gone, base })));
   // One transaction, so no phone can see a number whose entries are not there yet. A change made from an older state than the one held is not taken.
   if (entries.length) await env.DB.batch([
     env.DB.prepare('UPDATE funds SET rev = rev + 1 WHERE fund = ?').bind(fund),
@@ -53,8 +55,9 @@ export default {
     if (route !== 'PUT /api/fund' && route !== 'POST /api/sync') return json({ error: 'not found' }, 404);
     const fund = await fundOf(req);
     if (!fund) return json({ error: 'no key' }, 401);
-    if (route === 'POST /api/sync') return sync(req, env, fund);
-    if (!(await env.NEW_FUND.limit({ key: req.headers.get('cf-connecting-ip') ?? '' })).success) return json({ error: 'too many' }, 429);
+    const syncs = route === 'POST /api/sync';
+    if (!(await (syncs ? env.SYNC : env.NEW_FUND).limit({ key: sender(req) })).success) return json({ error: 'too many' }, 429);
+    if (syncs) return sync(req, env, fund);
     await env.DB.prepare('INSERT OR IGNORE INTO funds (fund, made) VALUES (?, ?)').bind(fund, Date.now()).run();
     return json({ ok: true });
   },

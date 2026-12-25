@@ -72,7 +72,8 @@ export const makeBackup = ({ expenses, categories, budget, plans, moves, marks, 
 const isText = (v, min = 0) => typeof v === 'string' && v.length >= min;
 const isMoney = v => Number.isSafeInteger(v) && v >= 0;
 const isExpense = e => e && isText(e.id, 1) && isMoney(e.amount) && e.amount > 0 && isDay(e.date) && isText(e.cat, 1) && isText(e.note);
-const isCategory = c => c && isText(c.id, 1) && isText(c.name, 1) && isText(c.icon);
+const isCategory = c => c && isText(c.id, 1) && !/[\ud800-\udfff]/u.test(c.id) &&      // half a character cannot stand in a link
+  isText(c.name, 1) && isText(c.icon);
 // Settings that make no sense are left out one by one, so they never cost the expenses.
 const kept = (o, fits, make = v => v) => Object.fromEntries((o && typeof o === 'object' && !Array.isArray(o) ? Object.entries(o) : []).filter(([k, v]) => k !== '__proto__' && fits(v, k)).map(([k, v]) => [k, make(v)]));
 const isPeriod = k => /^\d{4}-(0[1-9]|1[0-2])$/.test(k), isObject = v => !!v && typeof v === 'object';
@@ -80,11 +81,11 @@ const filled = o => Object.fromEntries(Object.entries(o).filter(([, v]) => Objec
 export function readBackup(text) {
   let file = null;
   try { file = JSON.parse(text); } catch { /* refused below */ }
-  if (file?.app !== 'chi-tieu' || !Array.isArray(file.expenses) || !Array.isArray(file.categories) || !file.expenses.every(isExpense) || !file.categories.every(isCategory))
+  if (file?.app !== 'chi-tieu' || !Array.isArray(file.expenses) || !Array.isArray(file.categories) || !file.expenses.every(isExpense) || !file.categories.every(isCategory) || file.categories.length > 200 || [file.plans, file.moves].some(o => Object.keys(o ?? {}).length > 600))      // nobody has that many: such a file only makes the app slow
     throw new Error('Đây không phải file sao lưu của app này.');
   return {
     ...emptyState(),
-    expenses: file.expenses.map(e => ({ id: e.id, amount: e.amount, date: e.date, cat: e.cat, note: e.note, at: Number(e.at) || 0, ...(isText(e.payee, 1) ? { payee: e.payee } : {}), ...(e.ask === true ? { ask: true } : {}) })),
+    expenses: file.expenses.map(e => ({ id: e.id, amount: e.amount, date: e.date, cat: e.cat, note: e.note, at: Number(e.at) || 0, ...(isText(e.payee, 1) ? { payee: e.payee } : {}), ...(e.from === 'momo' ? { from: 'momo' } : {}), ...(e.ask === true ? { ask: true } : {}) })),
     categories: file.categories.map(c => ({ id: c.id, name: c.name, icon: c.icon, ...(c.hidden ? { hidden: true } : {}), ...([70, 80, 90].includes(c.alert) ? { alert: c.alert } : {}), ...(['remind', 'ask'].includes(c.rule) ? { rule: c.rule } : {}) })),
     budget: isMoney(file.budget) ? file.budget : 0,
     plans: kept(file.plans, (v, k) => isPeriod(k) && isObject(v) && isMoney(v.income) && isMoney(v.save), v => ({ income: v.income, save: v.save, limits: kept(v.limits, isMoney) })),
@@ -97,13 +98,15 @@ const union = (first, second) => [...first, ...second.filter(x => !first.some(y 
 export function mergeBackup(now, file) {
   const expenses = union(now.expenses, file.expenses), fresh = !now.expenses.length;
   const categories = fresh ? union(file.categories, now.categories) : union(now.categories, file.categories);
+  // Limits set on this phone stay: the file only tells what held before the first of them.
+  const first = Object.keys(now.plans).sort()[0], older = o => Object.fromEntries(Object.entries(o ?? {}).filter(([p]) => !first || p < first));
   return {
     added: expenses.length - now.expenses.length,
     state: {
       ...now, expenses,
       categories: categories.every(k => k.hidden) ? categories.map(({ hidden, ...k }) => k) : categories,
       budget: (fresh && file.budget) || now.budget || file.budget,
-      plans: { ...file.plans, ...now.plans }, moves: { ...file.moves, ...now.moves }, marks: { ...file.marks, ...now.marks }, startDay: fresh && now.startDay === 1 ? file.startDay : now.startDay,
+      plans: { ...older(file.plans), ...now.plans }, moves: { ...older(file.moves), ...now.moves }, marks: { ...file.marks, ...now.marks }, startDay: fresh && now.startDay === 1 ? file.startDay : now.startDay,
     },
   };
 }

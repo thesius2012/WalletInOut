@@ -11,5 +11,5 @@ self.addEventListener('activate', e => e.waitUntil(
   caches.keys().then(all => Promise.all(all.filter(k => k.startsWith('chitieu-') && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || !e.request.url.startsWith(self.registration.scope)) return;
-  e.respondWith(caches.open(CACHE).then(c => c.match(e.request, { ignoreSearch: true })).then(hit => hit ?? fetch(e.request)));
+  e.respondWith(caches.open(CACHE).then(c => c.match(e.request, { ignoreSearch: true })).catch(() => undefined).then(hit => hit ?? fetch(e.request)));
 });

@@ -67,7 +67,7 @@ test('a hidden category has no limit, but shows while money went out of it', () 
   assert.equal(b.fundsOf(s, '2026-12').find(f => f.id === 'an').limit, 0); assert.equal(b.fundsOf(s, '2027-01').some(f => f.id === 'an'), false);
 });
 test('what a new expense does to its fund is known before it is written', () => {
-  const s = design(); assert.deepEqual(b.after(s, { cat: 'an', amount: 65000, date: today }), { limit: 8e6, left: 1585000, state: 'near', spent: 6415000 });
+  const s = design(); assert.deepEqual(b.after(s, { cat: 'an', amount: 65000, date: today }), { set: true, limit: 8e6, left: 1585000, state: 'near', spent: 6415000 });
   assert.equal(b.after(s, { id: spent[0].id, cat: 'an', amount: 1000, date: today }).left, 7999000, 'the old amount of an edited expense does not count'); assert.equal(b.after(s, { cat: 'an', amount: 5, date: '2026-11-30' }).limit, 0);
 });
 test('the report compares with the same days of the period before, and cuts it in weeks', () => {
@@ -113,4 +113,93 @@ test('a past period does not count what was spent after it', () => {
 });
 test('money is written the Vietnamese way', () => {
   for (const [n, text] of [[45000, '45.000 đ'], [1234567, '1.234.567 đ'], [0, '0 đ'], [-20000, '−20.000 đ']]) assert.equal(b.money(n), text);
+});
+test('short sums keep one decimal below 10k and never read as a thousand k', () => {
+  assert.deepEqual([1500, 9400, 10400, 999499, 999500, -1500].map(b.brief), ['1,5k', '9,4k', '10k', '999k', '1 tr', '−1,5k']);
+});
+test('limits hold in whatever order the periods were planned', () => {
+  const s = design({ plans: { '2027-01': { ...plan, limits: { an: 2 } }, '2026-12': { ...plan, limits: { an: 1 } } } }); assert.deepEqual(['2026-12', '2027-01', '2027-02'].map(p => b.limitOf(s, p, 'an')), [1, 2, 2]);
+});
+test('money spent in a category that is gone still shows, without its old limit', () => {
+  const s = design(); s.categories = s.categories.filter(c => c.id !== 'di'); const f = b.fundsOf(s, '2026-12').find(f => f.id === 'di');
+  assert.deepEqual([f.name, f.spent, f.limit, f.hidden], ['Không rõ', 1240000, 0, true]); assert.equal(b.overview(s, today).left, 3910000);
+});
+test('a limit never falls below nothing', () => {
+  assert.equal(b.limitOf({ ...design(), moves: { '2026-12': { an: -9e6 } } }, '2026-12', 'an'), 0);
+});
+test('a fund keeps its own rule and share, also for an expense that is not written yet', () => {
+  const s = { ...emptyState(), categories: [{ id: 'an', name: 'Ăn', icon: '', alert: 70, rule: 'ask' }], plans: { '2026-12': { income: 0, save: 0, limits: { an: 100000 } } } };
+  assert.equal(b.after(s, { cat: 'an', amount: 70000, date: today }).state, 'near'); assert.equal(b.fundsOf(s, '2026-12')[0].rule, 'ask'); assert.equal(b.fundsOf(design(), '2026-12')[0].rule, 'remind');
+});
+test('a new expense counts in the period of its day, not of its month', () => {
+  const s = design({ startDay: 25, plans: { '2026-11': { income: 0, save: 0, limits: { an: 7e6 } }, '2026-12': { income: 0, save: 0, limits: { an: 1e6 } } } });
+  assert.deepEqual([b.after(s, { cat: 'an', amount: 1000, date: '2026-12-24' }).left, b.after(s, { cat: 'an', amount: 1000, date: '2026-12-25' }).left], [649000, 999000]);
+});
+test('only a plan with limits counts as planned', () => {
+  assert.equal(b.overview(design(), today).planned, true); assert.equal(b.overview(design({ plans: {} }), today).planned, false);
+});
+test('a fund cannot cover itself, and one that is just used up cannot cover another', () => {
+  const s = design({ expenses: [...spent, exp('di', 760000)] }); assert.deepEqual(b.sources(s, '2026-12', 'an').map(f => f.id), ['choi', 'nha']);
+});
+test('covering twice adds up, in both directions', () => {
+  const s = b.cover(b.cover(design(), '2026-12', 'an', 'mua', 100000), '2026-12', 'an', 'mua', 80000); assert.deepEqual([b.limitOf(s, '2026-12', 'an'), b.limitOf(s, '2026-12', 'mua')], [7820000, 3180000]);
+  assert.equal(b.limitOf(b.cover(s, '2026-12', 'mua', 'an', 180000), '2026-12', 'an'), 8e6);
+});
+test('a fund that gave all its money away is over as soon as something is spent from it', () => {
+  const s = b.cover(design({ expenses: [exp('mua', 5e6)] }), '2026-12', 'di', 'mua', 2e6); assert.equal(b.after(s, { cat: 'di', amount: 50000, date: today }).state, 'over');
+});
+test('a fund that gave all its money away still shows as a fund with a limit, one that never had any does not', () => {
+  const s = b.cover(design(), '2026-12', 'di', 'mua', 2e6), of = id => { const { set, limit, state } = b.fundsOf(s, '2026-12').find(f => f.id === id); return [set, limit, state]; };
+  assert.deepEqual([of('di'), of('khac')], [[true, 0, 'over'], [false, 0, 'none']]);
+});
+test('a plan made for the coming period stays one when the first day moves', () => {
+  const next = { ...plan, limits: { an: 1e6 } }, s = b.setStart(design({ startDay: 25, plans: { '2026-11': plan, '2026-12': next } }), 5, '2026-12-10');
+  assert.deepEqual([b.periodOf('2026-12-10', s.startDay), b.limitOf(s, '2026-12', 'an'), b.limitOf(s, '2027-01', 'an')], ['2026-12', 8e6, 1e6]);
+  const both = b.setStart(design({ startDay: 25, plans: { '2026-11': plan, '2026-12': next, '2027-01': { ...plan, limits: { an: 7 } } } }), 5, '2026-12-10'); assert.equal(b.limitOf(both, '2027-01', 'an'), 7);
+});
+test('a new plan leaves the moves of other periods alone', () => {
+  const s = b.setPlan(b.cover(design(), '2026-12', 'an', 'mua', 180000), '2027-01', plan); assert.equal(b.limitOf(s, '2026-12', 'mua'), 3180000);
+});
+test('the weeks of one fund hold only its money, and the last one ends with the period', () => {
+  const s = design(); assert.deepEqual(b.weeksOf(s, '2026-12', today, 'mua').map(w => w.total), [0, 0, 3180000, 0]);
+  assert.deepEqual(b.weeksOf(s, '2026-12', '2026-12-07').map(w => w.to), ['2026-12-07']); assert.deepEqual(b.weeksOf(s, '2026-12', '2026-12-08').map(w => w.to), ['2026-12-07', '2026-12-08']);
+  assert.deepEqual(b.weeksOf(s, '2026-12', '2027-01-05').map(w => w.to.slice(8)), ['07', '14', '21', '28', '31']);
+});
+test('the report runs from the first to the last day of the period', () => {
+  const s = design(), at = (p, day) => { const { running, to } = b.report(s, p, day); return [running, to]; };
+  assert.deepEqual([at('2026-12', '2026-12-01'), at('2026-12', '2026-12-31'), at('2026-12', '2027-01-01')], [[true, '2026-12-01'], [true, '2026-12-31'], [false, '2026-12-31']]);
+});
+test('the report lists the largest fund first, and also one without a limit', () => {
+  const funds = b.report(design({ expenses: [...spent, exp('khoe', 7e6)] }), '2026-12', today).funds; assert.deepEqual(funds.map(f => f.id), ['khoe', 'an', 'nha', 'mua', 'di', 'choi']);
+});
+test('money of this month is never counted as money of the shorter month before', () => {
+  assert.equal(b.report({ ...emptyState(), expenses: [exp('an', 5000, '2026-02-28'), exp('an', 7000, '2026-03-01')] }, '2026-03', '2026-03-31').before, 5000);
+});
+test('the start of the period stands before a reminder of the same day', () => {
+  assert.deepEqual(b.marksOf({ ...emptyState(), startDay: 5, marks: { 5: 'Nước', 2: 'Điện' } }, today).map(m => m.name), ['Điện', 'Bắt đầu kỳ mới', 'Nước']);
+});
+test('the calendar adds up one day and one month, not the ones beside it', () => {
+  const s = { ...emptyState(), expenses: [exp('an', 1, '2026-11-30'), exp('an', 2, '2026-12-01'), exp('di', 4, '2026-12-01'), exp('an', 8, '2026-12-31'), exp('an', 16, '2027-01-01')] };
+  assert.deepEqual([b.spentOn(s, '2026-12-01'), b.spentOn(s, '2026-12-02'), b.monthTotal(s, '2026-12')], [6, 0, 14]);
+});
+test('a backup keeps every sensible setting up to its edge, and drops what lies past it', () => {
+  const file = more => readBackup(JSON.stringify({ app: 'chi-tieu', expenses: [], categories: [], ...more }));
+  assert.deepEqual([1, 31, 0, 32, 1.5].map(startDay => file({ startDay }).startDay), [1, 31, 1, 1, 1]);
+  assert.deepEqual(file({ marks: { 0: 'x', 1: 'a', 31: 'b', 32: 'x', 5: 'y'.repeat(60) } }).marks, { 1: 'a', 5: 'y'.repeat(40), 31: 'b' });
+  const p = { income: 5, save: 0, limits: {} }; assert.deepEqual(file({ plans: { '2026-00': p, '2026-01': p, '2026-12': p, '2026-13': p, '2026-02': { income: 5, limits: {} } } }).plans, { '2026-01': p, '2026-12': p });
+});
+test('restoring on a phone in use keeps its own plans, moves and first day', () => {
+  const file = readBackup(makeBackup(design({ startDay: 25, plans: { '2026-12': { ...plan, limits: { an: 1 } }, '2026-10': { ...plan, limits: { an: 3 } } }, moves: { '2026-12': { an: 5 } } }))), own = b.cover(design(), '2026-12', 'an', 'mua', 180000), got = mergeBackup(own, file).state;
+  assert.deepEqual([b.limitOf(got, '2026-12', 'an'), b.limitOf(got, '2026-10', 'an'), got.startDay], [7820000, 3, 1]);
+});
+test('a phone without expenses keeps a first day that was already chosen, and takes the budget of the file', () => {
+  const got = mergeBackup({ ...emptyState(), startDay: 5, budget: 1 }, readBackup(makeBackup(design({ startDay: 25, budget: 9 })))).state; assert.deepEqual([got.startDay, got.budget], [5, 9]);
+});
+test('a backup changes no limit of this phone, now or later', () => {
+  const file = readBackup(makeBackup({ ...design(), plans: { '2026-10': { ...plan, limits: { an: 3 } }, '2027-01': { ...plan, limits: { an: 1 } } }, moves: { '2026-12': { an: -8e6 }, '2026-10': { an: 2 } } })), got = mergeBackup(design(), file).state;
+  assert.deepEqual(['2026-10', '2026-12', '2027-01'].map(p => b.limitOf(got, p, 'an')), [5, 8e6, 8e6]);
+});
+test('an older backup does not change limits that were planned anew since', () => {
+  const covered = b.cover(design(), '2026-12', 'an', 'mua', 180000), now = b.setPlan(covered, '2026-12', { ...plan, limits: { an: 6e6, mua: 5e6 } }), got = mergeBackup(now, readBackup(makeBackup(covered))).state;
+  assert.deepEqual([b.limitOf(got, '2026-12', 'an'), b.limitOf(got, '2026-12', 'mua')], [6e6, 5e6]);
 });

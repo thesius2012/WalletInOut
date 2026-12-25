@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { INBOX } from '../app/inbox.js';
 import { FUND } from '../app/fund-link.js';
 import { refusal } from '../inbox/src/receipt.js';
@@ -40,4 +42,15 @@ test('every page has a content security policy, and only the app may reach the i
     assert.match(policy, /^default-src 'none';/, f); assert.doesNotMatch(policy, /script-src[^;]*(unsafe|\*|http)/, f);
     assert.equal(policy.includes(INBOX), f === 'index.html', f);
   }
+});
+test('any change to a file gives both apps a new version, or phones would keep the old one', async () => {
+  const root = path.join(import.meta.dirname, '..'), copy = fs.mkdtempSync(path.join(os.tmpdir(), 'chi-tieu-test-')), out = path.join(copy, 'out');
+  try {
+    for (const p of ['app', 'quy/app', 'quy/build.mjs', 'tools/build.mjs', 'package.json']) fs.cpSync(path.join(root, p), path.join(copy, p), { recursive: true });
+    for (const [builder, name] of [['tools/build.mjs', 'app/budget.js'], ['quy/build.mjs', 'app/budget.js'], ['quy/build.mjs', 'quy/app/fund.js']]) {
+      const { build } = await import(pathToFileURL(path.join(copy, builder)).href), file = path.join(copy, name), text = fs.readFileSync(file), before = build(out);
+      fs.appendFileSync(file, '\n// later'); assert.notEqual(build(out), before, builder + ' ' + name); fs.writeFileSync(file, text); assert.equal(build(out), before);
+      fs.writeFileSync(path.join(out, 'left-over.js'), ''); assert.equal(build(out), before); assert.ok(!fs.existsSync(path.join(out, 'left-over.js')));
+    }
+  } finally { fs.rmSync(copy, { recursive: true, force: true }); }
 });

@@ -101,3 +101,11 @@ test('a person or shop called Phi is not a fee', () => {
   for (const name of ['NGUYEN VAN PHI', 'Phi Long']) assert.deepEqual(readReceipt(`Thành công\nTới\n${name}\n45.000đ`), { amount: 45000, place: name });
   for (const fee of ['Phí giao dịch\n2.000đ', 'Phí 2.000đ', 'Phụ phí\n2.000đ', 'Tổng phí: 2.000đ', 'Phí dịch vụ\n2.000đ']) assert.equal(readReceipt('Thành công\n' + fee), null, fee);
 });
+test('a person called Hoàn is not a refund', () => {
+  assert.deepEqual(readReceipt('Thành công\nTới\nNGUYEN VAN HOAN\n45.000đ'), { amount: 45000, place: 'NGUYEN VAN HOAN' });
+  for (const name of ['LE GIAM', 'Quán Xu Xu', 'Tran Thi Hoan']) for (const text of [`Thành công\nTới\n${name}\n45.000đ`, `Thành công\nTới: ${name} 45.000đ`]) assert.equal(readReceipt(text)?.amount, 45000, text);
+});
+test('money given back, a discount and coins are still not what was paid', () => {
+  for (const other of ['Hoàn tiền\n5.000đ', 'Hoàn tiền: 5.000đ', 'Tiền hoàn 5.000đ', 'Hoàn 5.000đ', 'Được hoàn 5.000đ', 'Hoàn lại 5.000đ', 'Giảm giá\n5.000đ', 'Giảm 5.000đ', 'Giảm: -5.000đ', 'Đã giảm 5.000đ', 'Tiền giảm\n5.000đ', 'Dùng xu\n5.000đ', 'Xu\n5.000đ', 'Đổi 50 xu 5.000đ'])
+    assert.equal(readReceipt('Thành công\n' + other), null, other);
+});

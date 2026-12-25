@@ -188,3 +188,9 @@ test('every key is new, and neither the link nor an address asked holds it', asy
   await app.waitingItems(key); await app.markDone(key, [1]);
   for (const url of [link, ...globalThis.fetch.mock.calls.map(x => String(x.arguments[0]))]) assert.ok(!url.includes(key) && !url.includes(key.slice(0, 32)), url);
 });
+test('an address or a way of asking the inbox does not know is answered as such', async () => {
+  for (const [method, route] of [['POST', '/box'], ['PUT', '/box/done'], ['GET', '/box/done'], ['GET', '/box/x']]) assert.equal((await mine(method, route)).status, 404, method + route);
+});
+test('a link that is already in a shortcut stays the link of its key', async () => {
+  assert.equal(await app.sendAddress('a1'.repeat(32)), app.INBOX + '/in/3490f80401886d12f3861ec190f5c164');
+});

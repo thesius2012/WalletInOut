@@ -19,6 +19,12 @@ name = "NEW_FUND"
 namespace_id = "1002"
 simple = { limit = 5, period = 60 }
 
+# Talks from one internet address. Three phones on one wifi need about 12 a minute.
+[[ratelimits]]
+name = "SYNC"
+namespace_id = "1003"
+simple = { limit = 60, period = 60 }
+
 [[d1_databases]]
 binding = "DB"
 database_name = "quy-di-cho"

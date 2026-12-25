@@ -4,7 +4,8 @@ const MONEY = /(?<![\d.,])(\d{1,3}(?:[.,]\d{3})+|\d{4,9})\s*(?:vnd|d)(?![a-z0-9]
 // MoMo prints the đ small and gray, so it is often lost or misread. A line that is only a grouped number counts too.
 const LOOSE = /^[-+]?\s*(\d{1,3}(?:[.,]\d{3})+)(?:\s*\S{1,2})?$/;
 const moneyIn = line => line.match(MONEY) ?? line.match(LOOSE);
-const OTHER = /\b(so du|hoan|giam|uu dai|khuyen mai|voucher|xu|tich luy|con lai|han muc|(phu|tong|mien) phi|phi (giao dich|dich vu|chuyen|thanh toan|van chuyen))\b|^phi\W*(\d|$)/;
+// "Hoàn", "Giảm" and "Xu" are also names of people and shops, so these words count only where a name cannot stand.
+const OTHER = /^(hoan|giam|xu)\b\W*(\d|$)|\b(hoan (tien|lai|phi)|giam gia|(tien|duoc|da|momo) (hoan|giam)|\d+ xu|xu momo|(momo|dung|bang|them|nhan|doi) xu|so du|uu dai|khuyen mai|voucher|tich luy|con lai|han muc|(phu|tong|mien) phi|phi (giao dich|dich vu|chuyen|thanh toan|van chuyen))\b|^phi\W*(\d|$)/;
 const TOTAL = /\b(tong tien|so tien|tong cong|tong thanh toan)\b/;
 const SHOP = /^(ten cua hang|cua hang|ten nguoi nhan|nguoi nhan|nha cung cap|ten don vi|nguoi ban|diem ban)\b\s*:?/;
 const SHORT = /^(toi|den|dich vu|don vi)\s*(:|$)/;

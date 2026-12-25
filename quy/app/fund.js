@@ -10,9 +10,10 @@ export const keyFrom = text => text.trim().match(/(?:^|[?&]quy=)([0-9a-f]{32})(?
 /* ---- changes, and the talk with the service ---- */
 const pick = ({ id, kind, amount, who, note, date, at, gone }) => ({ id, kind, amount, who, note, date, at, gone });
 const sign = e => JSON.stringify([e.amount, e.who, e.note, e.date, e.gone]);
+// An entry that was read from the book carries the number it had then, so a correction that came in meanwhile is noticed. Without a number the newest state counts.
 export function put(state, entry) {
   const old = state.out.find(e => e.id === entry.id), held = state.entries.find(e => e.id === entry.id);
-  const next = { ...pick(entry), base: old?.base ?? held?.rev ?? 0, was: old ? [...old.was, sign(old)] : [] };
+  const next = { ...pick(entry), base: old?.base ?? entry.rev ?? held?.rev ?? 0, was: old ? [...old.was, sign(old)] : [] };
   return { ...state, out: old ? state.out.map(e => e === old ? next : e) : [...state.out, next] };
 }
 export const waiting = state => state.out.slice(0, PARCEL).map(({ was, ...e }) => e);
@@ -51,6 +52,12 @@ export const balance = state => { const list = money(state); return total(list, 
 export function purse(state, today) {
   const left = balance(state), of = left + total(money(state).filter(e => e.date.startsWith(today.slice(0, 7))), 'chi');
   return { left, of, part: of > 0 ? Math.max(0, Math.round(left / of * 100)) : 0 };
+}
+// The month before or after. Past this month it goes from one written month to the next, so an entry with a date far ahead can be found. Empty: no further.
+export function monthBeside(state, month, by, now) {
+  if (by < 0 ? month <= now : month < now) { const [y, m] = month.split('-').map(Number); return new Date(Date.UTC(y, m - 1 + by, 1)).toISOString().slice(0, 7); }
+  const ahead = [now, ...money(state).map(e => e.date.slice(0, 7)).filter(m => m > now)].filter(m => by < 0 ? m < month : m > month).sort();
+  return (by < 0 ? ahead.at(-1) : ahead[0]) ?? '';
 }
 export function monthView(state, month) {
   const list = money(state).filter(e => e.date.startsWith(month)).sort((a, b) => b.date.localeCompare(a.date) || byTime(b, a)), days = new Map();

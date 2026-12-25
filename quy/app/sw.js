@@ -9,5 +9,5 @@ self.addEventListener('fetch', e => {
   const { method, url, mode } = e.request;
   if (method !== 'GET' || !url.startsWith(self.registration.scope) || new URL(url).pathname.startsWith('/api/')) return;
   // The address holds the key of the fund, so a page is found without looking at it.
-  e.respondWith(caches.open(CACHE).then(c => c.match(mode === 'navigate' ? './' : e.request, { ignoreSearch: true })).then(hit => hit ?? fetch(e.request)));
+  e.respondWith(caches.open(CACHE).then(c => c.match(mode === 'navigate' ? './' : e.request, { ignoreSearch: true })).catch(() => undefined).then(hit => hit ?? fetch(e.request)));
 });

@@ -200,3 +200,11 @@ test('a shop nobody has given a category yet is still asked about after restorin
 test('one date typed with a short year does not make the whole backup unreadable', () => {
   assert.equal(c.readBackup(c.makeBackup(state([exp('a', 1, '2026-12-01'), exp('b', 1, '0026-12-01')]))).expenses.length, 2);
 });
+test('a MoMo payment that still waits for its fund keeps its origin in a backup', () => {
+  const s = c.takeItems(c.emptyState(), [{ id: 1, amount: 45000, place: 'Phở Hòa', at: 1 }]).state; assert.equal(c.readBackup(c.makeBackup(s)).expenses[0].from, 'momo');
+});
+test('a file with a category that cannot stand in a link, or with absurdly many of anything, is refused', () => {
+  const file = more => JSON.stringify({ ...JSON.parse(c.makeBackup(c.emptyState())), ...more }), cats = n => Array.from({ length: n }, (_, i) => ({ id: 'c' + i, name: 'x', icon: '' })), months = n => Object.fromEntries(Array.from({ length: n }, (_, i) => [c.shiftMonth('2000-01', i), {}]));
+  for (const more of [{ categories: [{ id: '\ud800', name: 'x', icon: '' }] }, { categories: cats(201) }, { plans: months(601) }, { moves: months(601) }]) assert.throws(() => c.readBackup(file(more)), /không phải file sao lưu/);
+  for (const more of [{ categories: [{ id: '🍜', name: 'x', icon: '' }] }, { categories: cats(200) }, { plans: months(600) }]) c.readBackup(file(more));
+});
