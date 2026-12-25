@@ -1,0 +1,323 @@
+// The four screens. Rules live in core.js, storage in store.js.
+import * as c from './core.js';
+import { createStore, KEY } from './store.js';
+
+const $ = (q, root = document) => root.querySelector(q);
+const esc = s => String(s).replace(/[&<>"']/g, ch => `&#${ch.charCodeAt(0)};`);
+const view = $('#view'), toast = $('#toast'), sheet = $('#sheet');
+const today = () => c.dayKey(new Date());
+
+const blank = () => ({ id: null, entry: '', cat: '', note: '', date: null });      // date null: today, whatever day that is by then
+let store, draft = blank(), month = today().slice(0, 7), filter = { text: '', cat: '' }, shownDays = 60, installPrompt = null;
+
+/* ---- messages ---- */
+let toastTimer, toastAction;
+function say(text, { bad = false, label = '', action = null } = {}) {
+  toastAction = action;
+  toast.className = 'show' + (bad ? ' bad' : '');
+  toast.innerHTML = `<span>${esc(text)}</span>${action ? `<button data-do="toast">${esc(label)}</button>` : ''}`;
+  toast.hidePopover?.(); toast.showPopover?.();          // on top, also of an open sheet
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { toast.className = bad ? 'bad' : ''; }, action || bad ? 7000 : 3000);
+}
+function commit(change) {
+  try { store.update(change); return true; }
+  catch { say('Chưa lưu được: bộ nhớ của trình duyệt đã đầy hoặc bị chặn. Nội dung bạn nhập vẫn còn.', { bad: true }); return false; }
+}
+
+/* ---- where the app is running ---- */
+const agent = navigator.userAgent;
+const installed = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const iphone = /iPhone|iPad|iPod/.test(agent) || (/Macintosh/.test(agent) && navigator.maxTouchPoints > 1);
+const insideOtherApp = /Zalo|FBAN|FBAV|Instagram|; wv\)/.test(agent);
+function notices() {
+  const list = [], s = store.get();
+  if (store.damaged) list.push(`<p>Không đọc được dữ liệu cũ trên máy. Bản gốc vẫn được giữ lại. Nếu có file sao lưu, hãy khôi phục trong <a href="#caidat">Cài đặt</a>.</p>`);
+  if (insideOtherApp) list.push(`<p><b>Mở bằng ${iphone ? 'Safari' : 'Chrome'} trước khi ghi.</b> Bạn đang xem trong một app khác, những gì ghi ở đây sẽ không có trong app sau khi cài.</p>`);
+  else if (iphone && !installed) list.push(`<p><b>Cài app trước khi ghi.</b> Trong Safari, bấm Chia sẻ, chọn Thêm vào MH chính, rồi mở app từ màn hình chính. Những gì ghi ở đây sẽ không có trong app sau khi cài.</p>`);
+  else if (installPrompt) list.push(`<p>Đưa app ra màn hình chính để mở nhanh hơn.</p><div class="row"><button class="btn link" data-do="install">Cài app</button></div>`);
+  if (c.needsBackup(s, Date.now())) list.push(`<p>${s.backupAt ? 'Đã hơn 30 ngày chưa sao lưu.' : 'Sổ chưa được sao lưu lần nào.'} Mất máy là mất dữ liệu.</p><div class="row"><button class="btn link" data-do="backup">Sao lưu ngay</button><button class="btn link" data-do="snooze">Để tuần sau</button></div>`);
+  return list.slice(0, 1).map(html => `<div class="notice">${html}</div>`).join('');       // one at a time, most important first
+}
+
+/* ---- Ghi ---- */
+// Line pattern in the manner of a printed note: one wave, turned around the window.
+const pattern = (() => {
+  const ring = turn => Array.from({ length: 121 }, (_, i) => {
+    const a = i / 120 * 2 * Math.PI, r = 62 + 20 * Math.sin(8 * a + turn);
+    return `${i ? 'L' : 'M'}${(304 + r * Math.cos(a)).toFixed(1)} ${(65 + r * Math.sin(a)).toFixed(1)}`;
+  }).join('') + 'Z';
+  const wave = turn => Array.from({ length: 61 }, (_, i) => `${i ? 'L' : 'M'}${i * 6} ${(65 + 46 * Math.sin(i / 9 + turn) * Math.cos(i / 23)).toFixed(1)}`).join('');
+  return `<svg viewBox="0 0 360 130" preserveAspectRatio="xMaxYMid slice" aria-hidden="true"><path d="${[0, .8, 1.6, 2.4, 3.2, 4, 4.8, 5.6].map(ring).join('')}${[0, .3, .6, .9, 1.2, 1.5].map(wave).join('')}"/></svg>`;
+})();
+
+function sumHtml() {
+  const amount = c.entryToAmount(draft.entry), full = c.formatVnd(amount), [whole, part] = draft.entry.split(',');
+  const typed = draft.entry ? c.groupDigits(whole) + (part === undefined ? '' : '.' + part) : '';
+  const all = part === undefined ? full : `${c.groupDigits(whole)}.${part.padEnd(3, '0')}đ`;
+  return { amount, length: all.length, html: `${typed}<span class="rest">${draft.entry ? all.slice(typed.length) : '0đ'}</span>` };
+}
+function paintBill() {                                   // changes in place, so quick typing never loses a tap
+  const { amount, length, html } = sumHtml(), sum = $('.sum');
+  $('.record').dataset.bill = c.noteFor(amount);
+  sum.innerHTML = html;
+  sum.className = 'sum' + (length > 10 ? ' longer' : length > 8 ? ' long' : '');
+  $('.window').textContent = draft.cat ? c.categoryOf(store.get(), draft.cat).icon : '';
+  for (const b of view.querySelectorAll('.cat')) b.setAttribute('aria-pressed', b.dataset.cat === draft.cat);
+}
+function paintDay() {
+  const day = draft.date ?? today();
+  $('.day').classList.toggle('past', day !== today());
+  $('.day span').textContent = c.dayLabel(day, today());
+}
+function recordScreen() {
+  const s = store.get(), spent = s.expenses.reduce((n, e) => n + (e.date === today() ? e.amount : 0), 0);
+  const cats = s.categories.filter(x => !x.hidden || x.id === draft.cat);
+  const key = (k, label = k) => `<button data-key="${k}">${label}</button>`;
+  view.innerHTML = `<div class="record">
+    ${draft.id ? '' : notices()}
+    <div class="top">${draft.id ? '<h1>Sửa khoản chi</h1>' : `<p>Hôm nay đã chi <b class="amount">${c.formatVnd(spent)}</b></p>`}
+      <label class="day"><span></span><input type="date" aria-label="Ngày chi" max="${today()}" value="${draft.date ?? today()}"></label></div>
+    <div class="bill">${pattern}<output class="sum" aria-label="Số tiền"></output><div class="window" aria-hidden="true"></div></div>
+    <div class="cats" role="group" aria-label="Danh mục">${cats.map(x => `<button class="cat" data-cat="${esc(x.id)}"><i aria-hidden="true">${esc(x.icon)}</i>${esc(x.name)}</button>`).join('')}</div>
+    <input class="field" id="note" maxlength="120" placeholder="Ghi chú (không bắt buộc)" aria-label="Ghi chú" autocomplete="off" enterkeyhint="done" value="${esc(draft.note)}">
+    ${draft.id ? '<div class="actions"><button class="btn link" data-do="cancel">Không sửa nữa</button><button class="btn link over" data-do="delete">Xóa khoản này</button></div>' : ''}
+    <div class="keys">${key(1)}${key(2)}${key(3)}<button data-key="back" aria-label="Xóa một số"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5h11v14H9l-6-7zM12 9.5l5 5M17 9.5l-5 5"/></svg></button>
+      ${key(4)}${key(5)}${key(6)}<button class="save" data-do="save">Lưu</button>${key(7)}${key(8)}${key(9)}${key(',')}<button class="zero" data-key="0">0</button></div>
+  </div>`;
+  paintBill(); paintDay();
+}
+function save() {
+  const amount = c.entryToAmount(draft.entry);
+  if (!amount) return say('Nhập số tiền trước. Gõ 45 là 45.000đ.');
+  if (!draft.cat) return say('Chọn danh mục trước khi lưu.');
+  const editing = draft.id, day = draft.date ?? today(), fields = { amount, cat: draft.cat, note: draft.note.trim(), date: day };
+  const item = { id: editing ?? crypto.randomUUID(), at: Date.now(), ...fields };
+  if (!commit(s => ({ ...s, expenses: editing ? s.expenses.map(e => e.id === editing ? { ...e, ...fields } : e) : [...s.expenses, item] }))) return;
+  if (editing) { draft = blank(); go('lichsu'); return say('Đã lưu thay đổi.'); }
+  draft = { ...blank(), date: draft.date };              // the day stays, for writing down several past expenses
+  recordScreen();
+  navigator.storage?.persist?.().catch(() => {});
+  const when = day === today() ? '' : `, ${c.dayLabel(day, today()).toLowerCase()}`;
+  say(`Đã lưu ${c.formatVnd(amount)}, ${c.categoryOf(store.get(), item.cat).name}${when}`, { label: 'Hoàn tác', action: () => {
+    if (commit(s => ({ ...s, expenses: s.expenses.filter(e => e.id !== item.id) }))) { render(); say('Đã bỏ khoản vừa lưu.'); }
+  } });
+}
+function remove() {
+  const item = store.get().expenses.find(e => e.id === draft.id);
+  if (!commit(s => ({ ...s, expenses: s.expenses.filter(e => e.id !== draft.id) }))) return;
+  draft = blank(); go('lichsu');
+  if (item) say(`Đã xóa ${c.formatVnd(item.amount)}`, { label: 'Hoàn tác', action: () => {
+    if (commit(s => ({ ...s, expenses: [...s.expenses, item] }))) { render(); say('Đã khôi phục khoản chi.'); }
+  } });
+}
+
+/* ---- Tháng ---- */
+const monthName = m => `Tháng ${Number(m.slice(5))}` + (m.slice(0, 4) === today().slice(0, 4) ? '' : `/${m.slice(0, 4)}`);
+const niceTop = n => { const step = 10 ** Math.floor(Math.log10(n)); return [1, 2, 4, 5, 10].find(k => k * step >= n) * step; };
+function monthScreen() {
+  const s = store.get(), now = today(), running = month === now.slice(0, 7), m = c.summarize(s, month, now);
+  const gap = m.total - m.before, lastName = monthName(c.shiftMonth(month, -1)).toLowerCase();
+  const compare = !m.before ? '' : `${gap === 0 ? 'Bằng' : `${gap > 0 ? 'Nhiều hơn' : 'Ít hơn'} ${c.formatVnd(Math.abs(gap))} so với`} ${running ? 'cùng kỳ ' : ''}${lastName}`;
+  const budget = m.left === null ? (running ? '<div><a class="btn link" href="#caidat">Đặt ngân sách tháng</a></div>' : '') : `<div class="block">
+    <div class="meter${m.left < 0 ? ' over' : ''}"><b style="width:${Math.min(100, m.total / s.budget * 100)}%"></b></div>
+    <p>${m.left < 0 ? `<b>Vượt ngân sách ${c.formatVnd(-m.left)}</b>` : `<b>Còn ${c.formatVnd(m.left)}</b>`} <span class="muted">trên ${c.formatVnd(s.budget)}</span></p>
+    ${m.perDay ? `<p class="muted">Khoảng ${c.formatVnd(Math.floor(m.perDay / 1000) * 1000)} mỗi ngày cho ${m.daysLeft} ngày còn lại, tính cả hôm nay.</p>` : ''}</div>`;
+  const top = m.count ? niceTop(Math.max(...m.byDay)) : 0;
+  view.innerHTML = `<div class="stack">
+    <div class="month"><button data-do="prev" aria-label="Tháng trước">‹</button><h1>${monthName(month)}</h1><button data-do="next" aria-label="Tháng sau" ${running ? 'disabled' : ''}>›</button></div>
+    <div><p class="muted">Đã chi</p><p class="hero">${c.formatVnd(m.total)}</p>${compare ? `<p class="muted">${compare}</p>` : ''}</div>
+    ${budget}
+    ${m.count ? `<section class="block"><h2>Theo ngày</h2><p class="muted" id="picked" aria-live="polite">Chạm vào một ngày để xem số tiền.</p>
+      <div><div class="plot" tabindex="0" role="group" aria-label="Chi theo ngày. Dùng phím mũi tên trái, phải để xem từng ngày.">
+        ${[1, .5].map(k => `<div class="line" style="bottom:${k * 100}%"><span>${c.formatShort(top * k)}</span></div>`).join('')}
+        ${m.byDay.map(n => `<b style="height:${n / top * 100}%${n ? ';min-height:2px' : ''}"></b>`).join('')}</div>
+      <div class="ticks" aria-hidden="true">${m.byDay.map((_, i) => `<span>${i === 0 || (i + 1) % 5 === 0 ? i + 1 : ''}</span>`).join('')}</div></div></section>
+    <section class="block"><h2>Theo danh mục</h2><div>${m.byCategory.map(x => { const k = c.categoryOf(s, x.id); return `<button class="share" data-do="open-cat" data-cat="${esc(x.id)}"><i aria-hidden="true">${esc(k.icon)}</i><span>${esc(k.name)} <span class="muted">${x.share < .01 ? 'dưới 1' : Math.round(x.share * 100)}%</span></span><span class="amount">${c.formatVnd(x.total)}</span><span class="meter" style="grid-column:2/-1"><b style="width:${x.total / m.byCategory[0].total * 100}%"></b></span></button>`; }).join('')}</div></section>`
+    : `<div class="empty"><p>${running ? 'Tháng này chưa có khoản chi nào.' : 'Không có khoản chi nào trong tháng này.'}</p>${running ? '<a class="btn main" href="#ghi" style="text-decoration:none">Ghi khoản đầu tiên</a>' : ''}</div>`}
+  </div>`;
+  const plot = $('.plot');
+  if (!plot) return;
+  const bars = [...plot.querySelectorAll('b')];
+  let at = -1;
+  const pick = i => {
+    at = Math.max(0, Math.min(bars.length - 1, i));
+    plot.classList.add('picked');
+    bars.forEach((b, k) => b.classList.toggle('on', k === at));
+    $('#picked').innerHTML = `${c.dayLabel(`${month}-${String(at + 1).padStart(2, '0')}`, now)}: <b>${c.formatVnd(m.byDay[at])}</b>`;
+  };
+  const point = e => { const r = plot.getBoundingClientRect(); pick(Math.floor((e.clientX - r.left) / r.width * bars.length)); };
+  plot.addEventListener('pointerdown', point);
+  plot.addEventListener('pointermove', e => { if (e.pointerType === 'mouse' || e.buttons) point(e); });
+  plot.addEventListener('keydown', e => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    e.preventDefault(); pick(at + (e.key === 'ArrowRight' ? 1 : -1));
+  });
+}
+
+/* ---- Lịch sử ---- */
+function historyList() {
+  const s = store.get(), days = c.history(s, filter), now = today();
+  $('#days').innerHTML = days.length ? days.slice(0, shownDays).map(d => `<section class="group"><header><h2>${c.dayLabel(d.date, now)}</h2><span class="muted amount">${c.formatVnd(d.total)}</span></header>
+    <div class="list">${d.items.map(e => { const k = c.categoryOf(s, e.cat); return `<button class="item" data-do="edit" data-id="${esc(e.id)}"><i aria-hidden="true">${esc(k.icon)}</i><span>${esc(e.note || k.name)}${e.note ? `<small>${esc(k.name)}</small>` : ''}</span><span class="amount">${c.formatVnd(e.amount)}</span></button>`; }).join('')}</div></section>`).join('')
+    + (days.length > shownDays ? '<p class="empty"><button class="btn" data-do="more">Xem thêm ngày cũ hơn</button></p>' : '')
+    : `<div class="empty"><p>${s.expenses.length ? 'Không có khoản nào khớp.' : 'Chưa có khoản chi nào.'}</p>${s.expenses.length ? '<button class="btn" data-do="clear">Bỏ lọc</button>' : '<a class="btn main" href="#ghi" style="text-decoration:none">Ghi khoản đầu tiên</a>'}</div>`;
+}
+function historyScreen() {
+  view.innerHTML = `<div class="stack"><h1>Lịch sử</h1>
+    <div class="filters"><input class="field" id="find" type="search" placeholder="Tìm ghi chú" aria-label="Tìm ghi chú" value="${esc(filter.text)}">
+    <select class="field" id="only" aria-label="Lọc theo danh mục"><option value="">Mọi danh mục</option>${store.get().categories.map(x => `<option value="${esc(x.id)}" ${x.id === filter.cat ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>
+    <div id="days"></div></div>`;
+  historyList();
+}
+
+/* ---- Cài đặt ---- */
+function settingsScreen() {
+  const s = store.get(), last = s.backupAt ? c.dayLabel(c.dayKey(new Date(s.backupAt)), today()).toLowerCase() : '';
+  view.innerHTML = `<div class="stack"><h1>Cài đặt</h1>
+    <section class="block"><h2>Ngân sách mỗi tháng</h2><p class="muted">${s.budget ? `Đang đặt ${c.formatVnd(s.budget)}.` : 'Chưa đặt. Có ngân sách thì app cho biết còn tiêu được bao nhiêu mỗi ngày.'}</p>
+      <div><button class="btn" data-do="budget">${s.budget ? 'Đổi ngân sách' : 'Đặt ngân sách'}</button></div></section>
+    <section class="block"><h2>Danh mục</h2><div class="list">${s.categories.map(x => `<button class="item" data-do="category" data-id="${esc(x.id)}"><i aria-hidden="true">${esc(x.icon)}</i><span>${esc(x.name)}</span><span class="muted">${x.hidden ? 'Đang ẩn' : 'Sửa'}</span></button>`).join('')}</div>
+      <div><button class="btn" data-do="category" data-id="">Thêm danh mục</button></div></section>
+    <section class="block"><h2>Sao lưu</h2><p class="muted">Dữ liệu chỉ nằm trên máy này. Mất máy, xóa app hoặc xóa dữ liệu trình duyệt là mất hết. Hãy cất file sao lưu vào Zalo, Drive hoặc iCloud.</p>
+      <p class="muted">${last ? `Lần sao lưu gần nhất: ${last}.` : 'Chưa sao lưu lần nào.'}</p>
+      <div class="actions"><button class="btn main" data-do="backup">Sao lưu</button><button class="btn" data-do="restore">Khôi phục từ file</button></div></section>
+    <section class="block"><h2>Xem bằng Excel</h2><p class="muted">Xuất toàn bộ khoản chi ra file CSV. File này chỉ để xem, không dùng để khôi phục.</p>
+      <div><button class="btn" data-do="csv">Xuất CSV</button></div></section>
+    <input type="file" id="file" accept=".txt,.json,text/plain,application/json" hidden></div>`;
+}
+function openSheet(title, body, onSubmit) {
+  sheet.innerHTML = `<form><h1 id="sheet-title">${title}</h1>${body}<div class="actions"><button class="btn main" type="submit">Lưu</button><button class="btn" type="button" data-do="close">Không lưu</button></div></form>`;
+  $('form', sheet).onsubmit = e => { e.preventDefault(); if (onSubmit(new FormData(e.target)) !== false) sheet.close(); };
+  sheet.showModal();
+}
+function budgetSheet() {
+  const s = store.get(), digits = v => v.replace(/\D/g, '').slice(0, 6);
+  openSheet('Ngân sách mỗi tháng', `<label>Số tiền, tính bằng nghìn đồng<input class="field" name="k" inputmode="numeric" autocomplete="off" value="${s.budget ? Math.round(s.budget / 1000) : ''}" placeholder="5000"></label><p class="muted" id="reads"></p>`, f => {
+    const budget = Number(digits(f.get('k'))) * 1000;
+    if (!commit(x => ({ ...x, budget }))) return false;
+    render(); say(budget ? `Đã đặt ngân sách ${c.formatVnd(budget)}.` : 'Đã bỏ ngân sách.');
+  });
+  const input = $('input', sheet), tell = () => { input.value = digits(input.value); $('#reads').textContent = Number(input.value) ? `= ${c.formatVnd(input.value * 1000)}` : 'Để trống là không đặt ngân sách.'; };
+  input.oninput = tell; tell();
+}
+function categorySheet(id) {
+  const old = store.get().categories.find(x => x.id === id);
+  openSheet(old ? 'Sửa danh mục' : 'Thêm danh mục', `<label>Tên<input class="field" name="name" maxlength="20" required autocomplete="off" value="${esc(old?.name ?? '')}"></label>
+    <label>Biểu tượng, chọn từ bàn phím emoji<input class="field" name="icon" maxlength="12" autocomplete="off" value="${esc(old?.icon ?? '')}" placeholder="☕"></label>
+    ${old ? `<label style="display:flex;gap:10px;align-items:center;min-height:44px;font-size:1rem"><input type="checkbox" name="hidden" style="width:22px;height:22px" ${old.hidden ? 'checked' : ''}> Ẩn khỏi màn hình Ghi</label>` : ''}`, f => {
+    const name = f.get('name').trim(), hidden = f.get('hidden') === 'on';
+    const icon = [...new Intl.Segmenter('vi').segment(f.get('icon').trim())][0]?.segment ?? '🏷️';
+    if (!name) { say('Nhập tên danh mục.'); return false; }
+    if (hidden && !store.get().categories.some(x => !x.hidden && x.id !== id)) { say('Phải còn ít nhất một danh mục hiện trên màn hình Ghi.', { bad: true }); return false; }
+    const next = { id: old?.id ?? crypto.randomUUID(), name, icon, ...(hidden ? { hidden } : {}) };
+    if (!commit(s => ({ ...s, categories: old ? s.categories.map(x => x.id === id ? next : x) : [...s.categories, next] }))) return false;
+    if (hidden && draft.cat === id) draft.cat = '';
+    render(); say(old ? 'Đã lưu danh mục.' : `Đã thêm danh mục ${name}.`);
+  });
+}
+
+/* ---- files ---- */
+// Phones hand the file to another app; elsewhere it is downloaded. False when the person backs out.
+async function giveFile(name, text, type) {
+  const file = new File([text], name, { type });
+  if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file] }); return true; }
+    catch (e) { if (e.name === 'AbortError') return false; }
+  }
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(file), download: name });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  return true;
+}
+async function backup() {                                // .txt, since phones refuse to share .json
+  if (!store.get().expenses.length) return say('Chưa có khoản chi nào để sao lưu.');
+  if (!await giveFile(`chi-tieu-${today()}.txt`, c.makeBackup(store.get()), 'text/plain')) return;
+  if (commit(s => ({ ...s, backupAt: Date.now() }))) { render(); say('Đã tạo file sao lưu. Nhớ cất ở nơi khác máy này.'); }
+}
+async function restore(file) {
+  let found, added;
+  try { found = c.readBackup(await file.text()); }
+  catch (e) { return say(e.message, { bad: true }); }
+  if (!commit(s => { const r = c.mergeBackup(s, found); added = r.added; return r.state; })) return;
+  render(); say(added ? `Đã khôi phục ${added} khoản chi.` : 'Mọi khoản trong file đã có sẵn trên máy.');
+}
+
+/* ---- moving around ---- */
+const screens = { ghi: recordScreen, thang: monthScreen, lichsu: historyScreen, caidat: settingsScreen };
+const here = () => location.hash.slice(1) in screens ? location.hash.slice(1) : 'ghi';
+const go = name => { if (here() === name) render(); else location.hash = name; };
+function render() {
+  for (const a of document.querySelectorAll('nav a')) a.hash === '#' + here() ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
+  screens[here()]();
+}
+const actions = {
+  toast: () => { const run = toastAction; toastAction = null; toast.className = ''; run?.(); },
+  save, delete: remove, backup, budget: budgetSheet,
+  cancel: () => { draft = blank(); go('lichsu'); },
+  snooze: () => { if (commit(s => ({ ...s, snoozeUntil: Date.now() + 7 * 86400000 }))) render(); },
+  install: async () => { const p = installPrompt; installPrompt = null; await p?.prompt(); render(); },
+  prev: () => { month = c.shiftMonth(month, -1); render(); },
+  next: () => { month = c.shiftMonth(month, 1); render(); },
+  'open-cat': el => { filter = { text: '', cat: el.dataset.cat }; go('lichsu'); },
+  more: () => { shownDays += 60; historyList(); },
+  clear: () => { filter = { text: '', cat: '' }; render(); },
+  edit: el => {
+    const e = store.get().expenses.find(x => x.id === el.dataset.id);
+    if (e) { draft = { id: e.id, entry: c.amountToEntry(e.amount), cat: e.cat, note: e.note, date: e.date }; go('ghi'); }
+  },
+  category: el => categorySheet(el.dataset.id),
+  close: () => sheet.close(),
+  csv: () => store.get().expenses.length ? giveFile(`chi-tieu-${today()}.csv`, c.toCsv(store.get()), 'text/csv') : say('Chưa có khoản chi nào để xuất.'),
+  restore: () => $('#file').click(),
+};
+const press = key => { draft.entry = c.pressKey(draft.entry, key); paintBill(); };
+
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-do], [data-key], .cat, .day input');
+  if (!el) return;
+  if (el.dataset.key) press(el.dataset.key);
+  else if (el.matches('.cat')) { draft.cat = el.dataset.cat; paintBill(); }
+  else if (el.matches('.day input')) { try { el.showPicker(); } catch { /* the browser opens it itself */ } }
+  else actions[el.dataset.do]?.(el);
+});
+view.addEventListener('input', e => {
+  if (e.target.id === 'note') draft.note = e.target.value;
+  if (e.target.id === 'find') { filter.text = e.target.value; historyList(); }
+});
+view.addEventListener('change', e => {
+  if (e.target.id === 'only') { filter.cat = e.target.value; historyList(); }
+  if (e.target.matches('.day input')) {
+    const day = e.target.value;
+    if (day > today()) say('Chưa tới ngày đó. Chọn hôm nay hoặc một ngày đã qua.');
+    draft.date = !day || day >= today() ? null : day;
+    e.target.value = draft.date ?? today(); paintDay();
+  }
+  if (e.target.id === 'file' && e.target.files[0]) { restore(e.target.files[0]); e.target.value = ''; }
+});
+document.addEventListener('keydown', e => {              // a real keyboard works too
+  if (here() !== 'ghi' || sheet.open || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.target.id === 'note') { if (e.key === 'Enter' && !e.isComposing) e.target.blur(); return; }
+  if (e.target.matches('input')) return;
+  if (/^[0-9,]$/.test(e.key)) press(e.key);
+  else if (e.key === 'Backspace') press('back');
+  else if (e.key === 'Enter' && !e.target.closest('button, a')) save();
+});
+addEventListener('hashchange', () => {
+  if (here() !== 'ghi' && draft.id) draft = blank();     // leaving an edit drops it
+  render(); view.scrollTop = 0; view.focus({ preventScroll: true });
+});
+addEventListener('storage', e => { if (e.key === KEY) { store.reload(); render(); } });
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; if (here() === 'ghi' && !draft.entry) render(); });
+let lastDay = today();
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  if (!draft.id && !draft.entry) draft.date = null;      // coming back later means today again
+  if (lastDay !== today()) { if (month === lastDay.slice(0, 7)) month = today().slice(0, 7); lastDay = today(); }
+  if (!sheet.open && document.activeElement?.id !== 'find') render();
+});
+
+try { store = createStore(localStorage); } catch { /* storage is blocked */ }
+if (store) render();
+else view.innerHTML = '<div class="empty"><p>Trình duyệt đang chặn việc lưu dữ liệu nên app không chạy được. Hãy tắt chế độ ẩn danh hoặc cho phép trang này lưu dữ liệu, rồi mở lại.</p></div>';
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
