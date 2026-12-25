@@ -101,6 +101,7 @@ nav a[aria-current] { color: var(--accent); font-weight: 600; }
 .finder video { width: 100%; height: 100%; object-fit: cover; }
 .finder p { position: absolute; inset: auto 0 0; padding: 12px 14px; background: rgb(21 19 29 / .78); color: #fff; font-size: .9375rem; }
 
+.steps { margin: 0; padding-left: 20px; font-size: .875rem; display: grid; gap: 8px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
 .chip { min-height: 44px; padding: 6px 12px; border-radius: 12px; background: var(--surface); font-size: .875rem; }
 

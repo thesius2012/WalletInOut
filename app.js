@@ -1,6 +1,7 @@
 // The four screens. Rules live in core.js, storage in store.js.
 import * as c from './core.js';
 import { createStore, KEY } from './store.js';
+import { INBOX, closeBox, markDone, newKey, openBox, sendAddress, waitingItems } from './inbox.js';
 import { payApps, payLink, readQr } from './pay.js';
 
 const $ = (q, root = document) => root.querySelector(q);
@@ -32,10 +33,10 @@ const installed = matchMedia('(display-mode: standalone)').matches || navigator.
 const iphone = /iPhone|iPad|iPod/.test(agent) || (/Macintosh/.test(agent) && navigator.maxTouchPoints > 1);
 const insideOtherApp = /Zalo|FBAN|FBAV|Instagram|; wv\)/.test(agent);
 function notices() {
-  const list = [], s = store.get(), waiting = s.expenses.find(e => e.id === s.pending);
+  const list = [], s = store.get(), asked = s.expenses.filter(e => e.ask).sort((a, b) => a.at - b.at), waiting = s.expenses.find(e => e.id === s.pending) ?? asked[0], id = waiting && esc(waiting.id);
   if (waiting) list.push(waiting.ask
-    ? `<p>Đã trả <b>${c.formatVnd(waiting.amount)}</b> cho việc gì?</p><div class="chips">${s.categories.filter(x => !x.hidden).map(x => `<button class="chip" data-do="paid-as" data-cat="${esc(x.id)}"><span aria-hidden="true">${esc(x.icon)}</span> ${esc(x.name)}</button>`).join('')}</div><div class="row"><button class="btn link over" data-do="unpaid">Chưa trả, bỏ khoản này</button></div>`
-    : `<p>Đã trả <b>${c.formatVnd(waiting.amount)}</b> chưa? Đã ghi vào ${esc(c.categoryOf(s, waiting.cat).name)}.</p><div class="row"><button class="btn link" data-do="paid">Đã trả</button><button class="btn link over" data-do="unpaid">Chưa trả, bỏ khoản này</button></div>`);
+    ? `<p>${waiting.from ? 'MoMo: đã' : 'Đã'} trả <b>${c.formatVnd(waiting.amount)}</b>${waiting.from && waiting.note ? ` tới ${esc(waiting.note)}` : ''} cho việc gì?${asked.length > 1 ? ` <span class="muted">Còn ${asked.length} khoản cần chọn.</span>` : ''}</p><div class="chips">${s.categories.filter(x => !x.hidden).map(x => `<button class="chip" data-do="paid-as" data-id="${id}" data-cat="${esc(x.id)}"><span aria-hidden="true">${esc(x.icon)}</span> ${esc(x.name)}</button>`).join('')}</div><div class="row"><button class="btn link over" data-do="unpaid" data-id="${id}">${waiting.from ? 'Không phải khoản chi, bỏ' : 'Chưa trả, bỏ khoản này'}</button></div>`
+    : `<p>Đã trả <b>${c.formatVnd(waiting.amount)}</b> chưa? Đã ghi vào ${esc(c.categoryOf(s, waiting.cat).name)}.</p><div class="row"><button class="btn link" data-do="paid">Đã trả</button><button class="btn link over" data-do="unpaid" data-id="${id}">Chưa trả, bỏ khoản này</button></div>`);
   if (store.damaged) list.push(`<p>Không đọc được dữ liệu cũ trên máy. Bản gốc vẫn được giữ lại. Nếu có file sao lưu, hãy khôi phục trong <a href="#caidat">Cài đặt</a>.</p>`);
   if (insideOtherApp) list.push(`<p><b>Mở bằng ${iphone ? 'Safari' : 'Chrome'} trước khi ghi.</b> Bạn đang xem trong một app khác, những gì ghi ở đây sẽ không có trong app sau khi cài.</p>`);
   else if (iphone && !installed) list.push(`<p><b>Cài app trước khi ghi.</b> Trong Safari, bấm Chia sẻ, chọn Thêm vào MH chính, rồi mở app từ màn hình chính. Những gì ghi ở đây sẽ không có trong app sau khi cài.</p>`);
@@ -233,6 +234,7 @@ function settingsScreen() {
     <section class="block"><h2>Quét QR</h2><p class="muted">Quét mã có sẵn số tiền thì app mở thẳng màn hình chuyển khoản. Chỉ các app trong nhóm "Tự điền sẵn" làm được như vậy.</p>
       <label class="block"><span>App để trả tiền</span>${appSelect()}</label>
       <label class="check"><input type="checkbox" id="auto-scan" ${s.autoScan ? 'checked' : ''}> Mở app là quét luôn</label></section>
+    ${inboxSection(s)}
     <section class="block"><h2>Danh mục</h2><div class="list">${s.categories.map(x => `<button class="item" data-do="category" data-id="${esc(x.id)}"><i aria-hidden="true">${esc(x.icon)}</i><span>${esc(x.name)}</span><span class="muted">${x.hidden ? 'Đang ẩn' : 'Sửa'}</span></button>`).join('')}</div>
       <div><button class="btn" data-do="category" data-id="">Thêm danh mục</button></div></section>
     <section class="block"><h2>Sao lưu</h2><p class="muted">Dữ liệu chỉ nằm trên máy này. Mất máy, xóa app hoặc xóa dữ liệu trình duyệt là mất hết. Hãy cất file sao lưu vào Zalo, Drive hoặc iCloud.</p>
@@ -271,6 +273,44 @@ function categorySheet(id) {
     if (hidden && draft.cat === id) draft.cat = '';
     render(); say(old ? 'Đã lưu danh mục.' : `Đã thêm danh mục ${name}.`);
   });
+}
+
+/* ---- hộp thư: payments the iPhone shortcut read from the MoMo screen ---- */
+function inboxSection(s) {
+  if (!INBOX) return '';
+  if (!s.inboxKey) return `<section class="block"><h2>Tự ghi từ MoMo</h2><p class="muted">Trả bằng MoMo xong, gõ 2 lần vào lưng iPhone là khoản chi tự vào sổ. Số tiền và nơi nhận đi qua một hộp thư trên mạng, app lấy về thì hộp thư xóa.</p><div><button class="btn" data-do="inbox-on">Bật tự ghi</button></div></section>`;
+  return `<section class="block"><h2>Tự ghi từ MoMo</h2><p class="muted">Đang bật. Cài một lần trên iPhone:</p>
+    <ol class="steps"><li>Mở app Phím tắt, tạo phím tắt mới với 4 tác vụ theo thứ tự: <b>Chụp ảnh màn hình</b>, <b>Trích xuất văn bản từ hình ảnh</b>, <b>Lấy nội dung của URL</b>, <b>Hiển thị thông báo</b>.</li>
+      <li>Ở Lấy nội dung của URL: dán link bên dưới, phương thức chọn <b>POST</b>, nội dung yêu cầu chọn <b>JSON</b>, thêm trường văn bản tên <b>text</b> với giá trị là <b>Văn bản từ hình ảnh</b>.</li>
+      <li>Ở Hiển thị thông báo: chọn nội dung là <b>Nội dung của URL</b>.</li>
+      <li>Vào Cài đặt iPhone, Trợ năng, Cảm ứng, Chạm vào mặt sau, Chạm hai lần, rồi chọn phím tắt vừa tạo.</li></ol>
+    <div class="actions"><button class="btn main" data-do="inbox-copy">Chép link</button><button class="btn" data-do="inbox-off">Tắt tự ghi</button></div></section>`;
+}
+async function inboxOn() {
+  const inboxKey = newKey();
+  try { await openBox(inboxKey); } catch { return say('Không kết nối được hộp thư. Kiểm tra mạng rồi thử lại.', { bad: true }); }
+  if (commit(s => ({ ...s, inboxKey }))) { render(); say('Đã bật. Làm theo các bước để cài Phím tắt.'); }
+}
+async function inboxOff() {
+  await fetchInbox();                                    // nothing that already arrived gets lost
+  try { await closeBox(store.get().inboxKey); } catch { return say('Không kết nối được hộp thư. Kiểm tra mạng rồi thử lại.', { bad: true }); }
+  if (commit(s => ({ ...s, inboxKey: '' }))) { render(); say('Đã tắt. Link trong Phím tắt không còn dùng được.'); }
+}
+let fetching = false;
+async function fetchInbox() {
+  const key = store.get().inboxKey;
+  if (!INBOX || !key || fetching || !navigator.onLine) return;
+  fetching = true;
+  try {
+    const items = await waitingItems(key);
+    let added = 0;
+    if (items.length && commit(s => { const r = c.takeItems(s, items); added = r.added; return r.state; })) {
+      if (added && !sheet.open && !document.activeElement?.matches('input, select')) render();
+      if (added) say(`Đã thêm ${added} khoản từ MoMo.`);
+      await markDone(key, items.map(x => x.id));         // only after they are safely in the book
+    }
+  } catch { /* no network: they wait for the next time */ }
+  finally { fetching = false; }
 }
 
 /* ---- files ---- */
@@ -312,11 +352,13 @@ const actions = {
   save, delete: remove, backup, scan: openScanner, 'scan-close': closeScanner, 'scan-picture': () => $('#picture').click(),
   'no-pay': () => { draft.pay = null; recordScreen(); },
   'paid-as': el => {
-    const { pending, expenses } = store.get(), item = expenses.find(e => e.id === pending), cat = el.dataset.cat;
-    if (commit(s => ({ ...s, pending: '', expenses: s.expenses.map(e => e.id === pending ? { ...e, cat, ask: undefined } : e) }))) { render(); say(`Đã lưu ${c.formatVnd(item.amount)}, ${c.categoryOf(store.get(), cat).name}`); }
+    const { id, cat } = el.dataset, item = store.get().expenses.find(e => e.id === id);
+    if (commit(s => ({ ...s, pending: s.pending === id ? '' : s.pending, expenses: s.expenses.map(e => e.id === id ? { ...e, cat, ask: undefined } : e) }))) { render(); say(`Đã lưu ${c.formatVnd(item.amount)}, ${c.categoryOf(store.get(), cat).name}`); }
   },
   paid: () => { if (commit(s => ({ ...s, pending: '' }))) render(); },
-  unpaid: () => { if (commit(s => ({ ...s, pending: '', expenses: s.expenses.filter(e => e.id !== s.pending) }))) { render(); say('Đã bỏ khoản chưa trả.'); } },
+  unpaid: el => { const { id } = el.dataset; if (commit(s => ({ ...s, pending: s.pending === id ? '' : s.pending, expenses: s.expenses.filter(e => e.id !== id) }))) { render(); say('Đã bỏ khoản này.'); } },
+  'inbox-on': inboxOn, 'inbox-off': inboxOff,
+  'inbox-copy': async () => { try { await navigator.clipboard.writeText(await sendAddress(store.get().inboxKey)); say('Đã chép link. Dán vào tác vụ Lấy nội dung của URL.'); } catch { say('Không chép được link. Thử lại lần nữa.', { bad: true }); } },
   budget: budgetSheet,
   cancel: () => { draft = blank(); go('lichsu'); },
   snooze: () => { if (commit(s => ({ ...s, snoozeUntil: Date.now() + 7 * 86400000 }))) render(); },
@@ -383,12 +425,15 @@ document.addEventListener('visibilitychange', () => {
   if (!draft.id && !draft.entry) draft.date = null;      // coming back later means today again
   if (lastDay !== today()) { if (month === lastDay.slice(0, 7)) month = today().slice(0, 7); lastDay = today(); }
   if (!sheet.open && document.activeElement?.id !== 'find') render();
+  fetchInbox();
 });
 
 try { store = createStore(localStorage); } catch { /* storage is blocked */ }
 if (store) {
   render();
-  if (store.get().autoScan && here() === 'ghi' && !store.get().expenses.some(e => e.id === store.get().pending)) openScanner();
+  if (store.get().autoScan && here() === 'ghi' && !store.get().expenses.some(e => e.id === store.get().pending || e.ask)) openScanner();
+  fetchInbox();
+  addEventListener('online', fetchInbox);
 }
 else view.innerHTML = '<div class="empty"><p>Trình duyệt đang chặn việc lưu dữ liệu nên app không chạy được. Hãy tắt chế độ ẩn danh hoặc cho phép trang này lưu dữ liệu, rồi mở lại.</p></div>';
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
